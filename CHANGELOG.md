@@ -18,7 +18,7 @@ the same commit.
   from a block height, a height the chain can't have reached yet is refused. That bound now
   counts blocks at 20 seconds, the spacing NU7.1 (ZIP 223, voted on December 1) brings, so a
   real height is never refused once blocks come faster (`WalletStart.likelyTip`). 1 new test
-  (163 app tests).
+  (163 app tests). (`1c75271`)
 
 ### Fixed
 - **"Tap to send again" can't pay twice after a long pause.** A sent message now counts as
@@ -30,7 +30,7 @@ the same commit.
   may still be mined and hasn't caught up with the network, when a copy is mined already, or
   when the wallet can't be read; it says it is checking whether the message already went out
   (`SendAgain`). Nothing runs in the background: the checks happen while the app is open. 2
-  new tests.
+  new tests. (`1c75271`)
 
 ### Added
 - **Name a contact as the chat starts.** On the Add contact screen an optional Name field
@@ -43,7 +43,7 @@ the same commit.
   invite that nobody answers is dropped after 21 days of chain time, the longest an invite
   can work, and at most 20 wait at a time (`InviteNames`). A transaction with two first
   parts for one message, which only someone holding two of your invites could make, names
-  nobody: the chat opens as "New contact". 6 new tests.
+  nobody: the chat opens as "New contact". 6 new tests. (`1c75271`)
 - **A robustness test for the Rust core.** `zkw-core/tests/fuzz_receive.rs` feeds mutated
   and random memos and invites into the core and fails if anything panics, printing what
   went in. A panic in the app's bridge would leave the core unusable until the app restarts,
@@ -51,13 +51,21 @@ the same commit.
   reference had been fuzzed. No extra crates; `cargo test` runs 10,000 rounds,
   `ZKW_FUZZ_ROUNDS=200000 cargo test --release --test fuzz_receive` a longer run. The core
   robustness test also changes only a few bytes in a real memo's body in a fifth of its
-  rounds, so they reach decryption and the handshake.
+  rounds, so they reach decryption and the handshake. (`1c75271`)
 
 ### Documentation
 - **Notes for Zcash developers, note 6: network-wide ceilings.** The shielded budget per
   block (ZIP 218, and ZIP 223 once it activates), what it allows for memo messages, the
   default expiry and how to tell a transaction has expired, and what the fee shows while
-  wallets move to ZIP 2009's fee.
+  wallets move to ZIP 2009's fee. (`1c75271`)
+- **A shorter, plainer README, and notes 7 and 8 for Zcash developers.** The README leads
+  with what Zignal is (a messaging app, not a wallet), lists recent changes in a short table
+  and leaves the full list to this file, and has a new roadmap: post-quantum protection for
+  every message comes next, and asking another project for its relay is gone (Zignal relies
+  on Tor, not on relays run by others). Security notes add NU7.1, `curve25519-dalek` and the
+  yanked `pin-project-lite`; the test device model is no longer named. The developer notes
+  add getting ready for NU7.1 and fuzzing a memo protocol, and note 6 no longer gives a
+  default expiry for NU7.1 that ZIP 223 doesn't set.
 
 ## 2026-11-26
 

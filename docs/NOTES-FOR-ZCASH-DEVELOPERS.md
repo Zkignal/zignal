@@ -2,7 +2,8 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know.
+note says what we saw, where the code is, and what we don't know. Updated December 2026:
+notes 6 to 8 are new.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -14,6 +15,8 @@ licence (see [LICENSE](../LICENSE) and `vendor/`).
 4. [Swift SDK 3.0.0 after NU7](#4-swift-sdk-300-after-nu7)
 5. [Binary data in memos](#5-binary-data-in-memos)
 6. [Network-wide ceilings](#6-network-wide-ceilings)
+7. [Getting ready for NU7.1](#7-getting-ready-for-nu71-20-second-blocks)
+8. [Fuzzing a memo protocol](#8-fuzzing-a-memo-protocol)
 
 ## 1. How crowded shielded blocks are (measured on mainnet)
 
@@ -133,7 +136,7 @@ Read from the source of SDK 3.0.0 as Zignal builds it. With Tor turned on:
   connection they use has no Tor path. It was closed in October 2026 in favour of another
   implementation. Zodl's wallet and its newer SDK send requests through Oblivious HTTP relays;
   our README's [Network privacy](../README.md#network-privacy-tor-a-vpn-or-your-own-server)
-  section compares the two.
+  section says why Zignal uses Tor instead.
 - So with Tor on, a server still sees the phone's IP address when it syncs and for as long
   as the app is open. It doesn't see the IP address on the fetches, but it can often link
   them by timing: the wallet fetches a transaction right after it downloaded, directly, the
@@ -160,8 +163,9 @@ Read from the source of SDK 3.0.0 as Zignal builds it. With Tor turned on:
 `zcash-swift-wallet-sdk` line. Its
 [final release](https://github.com/zcash/zcash-swift-wallet-sdk/releases/tag/4.0.0) (October
 2026) says support ends when NU7 activates and development continues in
-[Zodl's Swift Wallet SDK](https://github.com/zodl-inc/zodl-swift-wallet-sdk) (8.1.0 on
-November 18, 2026). Check its licence against how you distribute your app. Zignal is still on
+[Zodl's Swift Wallet SDK](https://github.com/zodl-inc/zodl-swift-wallet-sdk) (8.2.0 on
+November 30, 2026), licensed AGPL-3.0 with a separate commercial licence since August 2026.
+Check its licence against how you distribute your app. Zignal is still on
 its own patched copy of 3.0.0; this note is about that copy.
 
 The prebuilt Rust library of SDK 3.0.0 doesn't know NU7's mainnet height: past block
@@ -213,8 +217,9 @@ messages to as few memos as we can.
 
 **ZIP 223 (NU7.1).** The community poll of December 1, 2026 backed 20-second blocks; at the
 time of writing NU7.1 has no activation height. ZIP 223 lowers the budget to 264 units per
-block, so the per-second ceiling stays the same. The default expiry goes from 120 to 150
-blocks, still about 50 minutes. Anything that turns heights into times needs the new spacing
+block, so the per-second ceiling stays the same. ZIP 223 doesn't set the default expiry:
+count expiry in blocks, and check the delta your library uses after activation (120 blocks
+is 40 minutes at 20 seconds). Anything that turns heights into times needs the new spacing
 from the activation height on; in Zignal that is `HeightClock` in
 [`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift).
 
@@ -229,3 +234,55 @@ offers to send again on "expired" can otherwise pay twice. Ours is `TransactionE
 action from block 3,590,000. Wallets move to it at different times, and the fee is public,
 so until most have moved, the fee shows which rule a wallet follows. Zignal still pays 5,000
 per action; it moves when its Zcash library does.
+
+## 7. Getting ready for NU7.1 (20-second blocks)
+
+**Where it stands.** A community poll on December 1, 2026 backed ZIP 223, which moves the
+block target spacing from 25 to 20 seconds. At the time of writing, NU7.1 has no activation
+height: a separate deployment ZIP sets it. librustzcash has a branch that adds the next
+network upgrade's consensus branch ID (`0x42E13092`), with no activation height yet.
+
+**What an app on a light wallet needs before activation.**
+- **A Zcash library that knows the upgrade.** A new upgrade means a new consensus branch ID.
+  A library that doesn't know it builds transactions that are invalid after activation, and
+  syncing stops: what happened to SDK 3.0.0's prebuilt library at NU7 (note 4).
+- **Anything that turns heights into times** needs the new spacing from the activation
+  height on. A clock that keeps assuming 25 seconds runs 5 seconds per block fast: more than
+  a day off after about 17,280 blocks, four days. In Zignal that is one new row in
+  `HeightClock`'s spacing table, added once the height is known.
+- **Limits on heights a user types** (a restore height, say) should count at the fastest
+  spacing that may apply, so a real height is never refused. Ours, `WalletStart.likelyTip`
+  in [`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift), counts 20
+  seconds already.
+- **Expiry** in blocks, not minutes (note 6).
+- **Your light server** must run software that knows the upgrade, or syncing stops until it
+  does.
+
+## 8. Fuzzing a memo protocol
+
+**Why it matters.** Anyone who knows one of your addresses can put any 512 bytes into your
+wallet for the price of a fee, so every memo is untrusted input. In an app whose Rust core
+sits behind a Swift binding that keeps it under a lock (ours does), a panic poisons the lock:
+every later call fails until the app restarts, and the same memo fails it again after the
+restart, because the wallet reads it again. One crafted memo could end messaging for that
+profile. Check what your binding does on a panic.
+
+**What we run.**
+- A Python reference of the protocol with byte-exact test vectors
+  ([`zkw-ref/`](../zkw-ref)), fed millions of mutated real memos and random bytes. The app's
+  Swift parsers are ported to Python with Swift's out-of-range trap, so a slice that would
+  crash the app fails the run.
+- A Rust test in the core with no extra crates,
+  [`zkw-core/tests/fuzz_receive.rs`](../zkw-core/tests/fuzz_receive.rs): mutated memos,
+  random bytes behind real headers, memos with only their body changed (so they reach
+  decryption and the handshake), and mutated invites. A fixed seed makes any failure
+  repeatable, and a panic prints the input. 200,000 rounds take seconds in a release build.
+
+**What it found.** No crash. One mismatch: the app read part of a memo's header itself (to
+name a contact from the invite a chat answers), and it read the first matching part where
+the core kept the last. A sender holding two of your invites could make the two disagree. If
+your app reads anything the core also reads, read it the way the core did, or give no
+answer when they could differ.
+
+**Limits.** Not coverage-guided (no cargo-fuzz in our build), and the SDK's own parsers
+aren't fuzzed.
