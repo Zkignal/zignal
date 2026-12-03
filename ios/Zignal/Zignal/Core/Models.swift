@@ -46,6 +46,10 @@ struct ProfileData: Codable, Equatable {
     /// A block height typed when this profile's wallet was restored. The wallet scans from the
     /// earlier of it and `walletCreated` (see `WalletStart`). Nil when none was typed.
     var walletStartHeight: Int?
+    /// Names the user typed for invites that nobody has answered yet (see `InviteName`),
+    /// oldest first. Each goes to the contact when that invite's first message arrives, and
+    /// is dropped once the invite is too old to be answered. Nil when there are none.
+    var inviteNames: [InviteName]?
 }
 
 /// Profiles being restored from their recovery phrases, waiting for PINs to be set: the real
@@ -59,6 +63,18 @@ struct RestoredProfile: Hashable, Sendable {
     let created: Date?
     /// The block height typed, or nil. Used for every restored profile.
     let height: Int?
+}
+
+/// The name the user typed for the person an invite is for. It stays on this phone, inside the
+/// encrypted profile: it is never put into the invite, a memo or a log.
+struct InviteName: Codable, Hashable {
+    /// The invite's ID: its last 16 bytes (`InviteCode.inviteID`). The first message of the
+    /// chat that invite starts carries the same ID (`ZkwMemo.inviteID`).
+    let id: Data
+    var name: String
+    /// The chain's time when the invite was made, in seconds, so the name can be dropped once
+    /// the invite can no longer be answered (`InviteNames.lifetime`).
+    let made: UInt64
 }
 
 struct Contact: Codable, Identifiable, Hashable {

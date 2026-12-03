@@ -11,6 +11,9 @@ struct ShowInviteView: View {
     @State private var code: String?
     @State private var errorText: String?
     @State private var copied = false
+    /// Who the invite is for, if the user says: the chat it starts opens under this name.
+    @State private var inviteFor = ""
+    @FocusState private var naming: Bool
 
     init(session: ProfileSession) {
         self.session = session
@@ -38,6 +41,20 @@ struct ShowInviteView: View {
                         Button("Share invite", systemImage: "square.and.arrow.up") {
                             ShareSheet.present(code)
                         }
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("Who is this invite for? (optional)", text: $inviteFor)
+                                .textFieldStyle(.roundedBorder)
+                                .autocorrectionDisabled()
+                                .focused($naming)
+                                .submitLabel(.done)
+                                .onSubmit { saveName() }
+                            Text("The chat this invite starts will open under this name. It's only stored on this phone, encrypted. It's never sent and isn't part of the invite.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .onChange(of: naming) { _, typing in
+                            if !typing { saveName() }
+                        }
                     } else if let errorText {
                         Text(errorText).foregroundStyle(.red)
                     } else {
@@ -52,7 +69,12 @@ struct ShowInviteView: View {
             .navigationTitle("Your invite")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        saveName()
+                        dismiss()
+                    }
+                }
             }
             .task {
                 guard code == nil else { return }
@@ -62,7 +84,14 @@ struct ShowInviteView: View {
                     errorText = AppModel.describe(error)
                 }
             }
+            // Also when the sheet is swiped away.
+            .onDisappear { saveName() }
         }
+    }
+
+    /// Keeps the name with the invite; an empty field forgets it (`ProfileSession.nameInvite`).
+    private func saveName() {
+        if let code { session.nameInvite(code, inviteFor) }
     }
 }
 
@@ -72,6 +101,8 @@ struct AcceptInviteView: View {
     private let onStarted: (Data) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var code: String?
+    /// What to call the new contact, if the user says. Stays on this phone.
+    @State private var contactName = ""
     @State private var firstText = ""
     @State private var sending = false
     @State private var errorText: String?
@@ -123,6 +154,8 @@ struct AcceptInviteView: View {
                             Label("New invite from \(replacing)", systemImage: "exclamationmark.triangle")
                         } else {
                             Label("Invite found", systemImage: "checkmark.circle")
+                            TextField("Name (optional)", text: $contactName)
+                                .autocorrectionDisabled()
                         }
                         TextField("First message", text: $firstText, axis: .vertical)
                             .autocorrectionDisabled()
@@ -131,6 +164,9 @@ struct AcceptInviteView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if let replacing {
                                 Text("You already have a chat with \(replacing). Sending starts it over: messages sent on the old chat after that may not arrive. Do this only if \(replacing) made this invite just now, for example after restoring their phone.")
+                            }
+                            if replacing == nil {
+                                Text("The name is only stored on this phone, encrypted. It's never sent.")
                             }
                             Text(session.wallet?.canTransact == true
                                  ? "Your first message starts the encrypted chat. It goes out as one shielded transaction; the network fee is about 0.00025 ZEC."
@@ -228,7 +264,8 @@ struct AcceptInviteView: View {
         sending = true
         errorText = nil
         Task {
-            let peer = await session.acceptInvite(code, firstText: firstText, replacing: replacing != nil)
+            let peer = await session.acceptInvite(code, firstText: firstText, name: contactName,
+                                                  replacing: replacing != nil)
             sending = false
             if let peer {
                 // A failed broadcast still starts the chat: the message shows as not sent,

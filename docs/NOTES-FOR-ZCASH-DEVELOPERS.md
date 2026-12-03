@@ -13,6 +13,7 @@ licence (see [LICENSE](../LICENSE) and `vendor/`).
 3. [What Tor covers in the Swift SDK](#3-what-tor-covers-in-the-swift-sdk-and-what-it-doesnt)
 4. [Swift SDK 3.0.0 after NU7](#4-swift-sdk-300-after-nu7)
 5. [Binary data in memos](#5-binary-data-in-memos)
+6. [Network-wide ceilings](#6-network-wide-ceilings)
 
 ## 1. How crowded shielded blocks are (measured on mainnet)
 
@@ -195,3 +196,36 @@ and under `vendor/` (MIT, as upstream):
   request, so contacts can't compare notes and link you.
 - Our envelope is in [`zkw-core/src/envelope.rs`](../zkw-core/src/envelope.rs), with a Python
   reference and test vectors in [`zkw-ref/`](../zkw-ref).
+
+## 6. Network-wide ceilings
+
+**What we found.** Since NU7, ZIP 218 caps each block at 330 shielded units across all pools
+together: one per Ironwood or Orchard action, one per Sapling spend or output. A transaction
+that exceeds it alone can never be mined. With 25-second blocks that is the whole network's
+shielded budget: 13.2 units a second.
+
+**What it means for memo apps.** A message in one memo costs two actions, so the network could
+carry at most 165 such messages per block (about 6.6 a second, 570,240 a day) if nothing else
+were on chain. A chat's first message in Zignal takes 5 actions (66 per block); a message
+spread over 15 memos takes 16 (20 per block). Today's use is far below that (note 1: a median
+of 62 Ironwood transactions per 100 blocks), but every app shares the same budget. We keep
+messages to as few memos as we can.
+
+**ZIP 223 (NU7.1).** The community poll of December 1, 2026 backed 20-second blocks; at the
+time of writing NU7.1 has no activation height. ZIP 223 lowers the budget to 264 units per
+block, so the per-second ceiling stays the same. The default expiry goes from 120 to 150
+blocks, still about 50 minutes. Anything that turns heights into times needs the new spacing
+from the activation height on; in Zignal that is `HeightClock` in
+[`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift).
+
+**Telling that a transaction has expired.** A wallet that scans the newest blocks first can
+see a mined transaction as expired after a long pause: the chain tip is past its expiry
+height, but the block that mined it hasn't been scanned yet. Count a transaction as expired
+only once the wallet's fully scanned height has passed its expiry height. Anything that
+offers to send again on "expired" can otherwise pay twice. Ours is `TransactionExpiry` in
+[`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift).
+
+**The fee is visible.** ZIP 2009 lowers the conventional fee from 5,000 to 1,000 zatoshis per
+action from block 3,590,000. Wallets move to it at different times, and the fee is public,
+so until most have moved, the fee shows which rule a wallet follows. Zignal still pays 5,000
+per action; it moves when its Zcash library does.

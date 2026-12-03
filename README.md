@@ -35,7 +35,9 @@ every change with its commits and gets an entry with each fix.
 
 | Date | Change | Why | Commits |
 |---|---|---|---|
-| Nov 26 | **A request that can't get through Tor says so.** With Tor on, a request that fails is never made directly instead; the app now says "Zignal couldn't reach the server over Tor..." where it used to say "Something went wrong". Save on the Reminder screen can't run twice, and changes nothing when notifications aren't allowed. | A fault reported in the Tor library this SDK copy uses can stop Tor from connecting for a while; a plain message tells the user it is Tor and to try again. The Reminder fixes are from an outside review. |  |
+| Dec 3 | **"Tap to send again" can't pay twice after a long pause.** A sent message counts as expired only once the wallet has scanned past the block its transaction expires at, not by the network's newest block. While the wallet holds a copy that may still be mined and hasn't caught up, "Tap to send again" sends nothing and says it is checking whether the message already went out. Nothing runs in the background. | After the app had been closed for about 50 minutes or more, a message mined meanwhile could show as not sent before the wallet had read its block, and sending it again paid for it twice (seen in testing; a November 29 review). |  |
+| Dec 3 | **Name a contact as the chat starts.** The Add contact screen has an optional Name field above the first message, and the invite screen asks who the invite is for: the chat it starts opens under that name instead of "New contact". Names stay on the phone, in the encrypted profile; they are never put into an invite or a message. A name typed for an invite that nobody answers is dropped after 21 days, when the invite itself has stopped working. | Both sides of a new chat were called "New contact" until renamed from inside the chat, which is easy to mix up when two chats start close together. |  |
+| Nov 26 | **A request that can't get through Tor says so.** With Tor on, a request that fails is never made directly instead; the app now says "Zignal couldn't reach the server over Tor..." where it used to say "Something went wrong". Save on the Reminder screen can't run twice, and changes nothing when notifications aren't allowed. | A fault reported in the Tor library this SDK copy uses can stop Tor from connecting for a while; a plain message tells the user it is Tor and to try again. The Reminder fixes are from an outside review. | `6853f15` |
 | Nov 26 | **Notes for Zcash developers.** [`docs/NOTES-FOR-ZCASH-DEVELOPERS.md`](docs/NOTES-FOR-ZCASH-DEVELOPERS.md): how crowded shielded blocks are (measured on mainnet), why a light server sets an app's clock and how the height clock checks it, what Tor covers in the Swift SDK and what it doesn't, running SDK 3.0.0 after NU7, and binary data in memos. | What building Zignal showed about the light-wallet stack can save other wallet and app developers the same work. | `615f969` |
 | Nov 26 | **The phone's date no longer decides anything, and fixes from two reviews.** Making an invite, dropping old prekeys and giving up on a transaction that couldn't be read wait only while the server's block times don't match their height (the height clock), never on the phone's clock; sending uses the height-checked time. The chat list's two warnings become one: "This server's block times don't match the chain". A block the height clock can't date (below its oldest anchor, or with a height no chain has) gives no time: nothing is sent, read or dropped on it. What the light server says when it refuses a transaction is shown short, plain and as the server's answer. A contact's address is fully checked before every send. A new profile's first prekeys aren't stamped with the phone's date. The first-launch clean-up doesn't run when profile files exist. | A phone with a wrong date paused invites and clean-up, and a phone wrong the same way as a lying server let it through. A server could set the clock unchecked on a wallet below the oldest anchor, where it can also start a new wallet; its words were shown as they came; an address sent with a first message was checked by its characters only; a lost setting could have deleted both profiles. | `b650f2d` |
 | Nov 25 | **Fixes from an outside review.** Block times from the light server are checked against a clock worked out from block height alone (no phone clock); a time more than a day off is replaced by the height's and the chat list says so; an invite's address is fully checked (checksum, mainnet, Orchard receiver) before a chat starts; a restored profile can open Network settings before "Find my funds"; a failed save while starting the demo chat puts its keys back too. PRIVACY.md and the README name the wallet's live feed of new transactions, which connects directly even with Tor on. | A light server that dates a block weeks ahead could move the time messages are read at, and empty the app's replay records; a damaged address failed only at the first send; the first sync of a restored profile couldn't use a chosen server or Tor setting; the feed wasn't listed among the direct connections. | `72ba91f` |
@@ -91,7 +93,7 @@ Tested since the submission (November 1 to 20, iPhone, Zcash mainnet):
   real profile alone from a date. Funds came back, and messages went both ways with an
   iPhone.
 
-154 app tests and 2 UI tests pass.
+163 app tests and 2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database. This can't be undone: an older build can't open it afterwards. Keep your 24-word
@@ -175,8 +177,9 @@ scans the restored profile's new invite and is asked before the chat starts over
 
 - **Real messages on mainnet:** each profile has its own Zcash wallet. Messages go out as
   shielded transactions and arrive on the other phone after about one block plus a sync.
-- **Invites:** show a single-use QR code on one phone, scan or paste it on the other, and send
-  a first message. Each contact gets a fresh shielded address.
+- **Invites:** show a single-use QR code on one phone, scan or paste it on the other, and
+  send a first message. Each contact gets a fresh shielded address. Either side can name the
+  contact as the chat starts; names stay on the phone.
 - **Delivery status:** sending, sent, delivered (in a block), or not sent, with tap to resend.
   A send cut short by locking the app shows sent while its transaction waits, then delivered
   once it's in a block. Until a first reply has been read in a chat, its messages say
@@ -288,7 +291,8 @@ that's on the roadmap.
   standard fee is 1,000 zatoshis per action (ZIP 2009). Zignal keeps paying 5,000 until
   its Zcash SDK moves to the librustzcash release with the new fee: still valid, just
   five times more than needed. Fees are public and reveal roughly how many memos a
-  transaction carried.
+  transaction carried, and, while wallets move to the new fee at different times, which
+  fee rule a wallet follows (ZIP 2009, Privacy Implications).
 - **Clock:** messages, invites and prekeys use the time of the newest block the wallet has
   scanned, never the phone's date, so a phone with a wrong date works normally. That time
   comes from the light server, so it is checked against a clock worked out from block height
@@ -548,6 +552,9 @@ test targets are set to iOS 27, so the tests need an iOS 27 Simulator or iPhone.
 # Rust core tests, including byte-for-byte checks against the Python reference
 (cd zkw-core && cargo test)
 
+# Robustness: mutated and random memos and invites into the core; fails on any panic
+(cd zkw-core && ZKW_FUZZ_ROUNDS=200000 cargo test --release --test fuzz_receive)
+
 # Python reference tests
 (cd zkw-ref && python3 -m unittest -v)
 
@@ -570,7 +577,7 @@ binary, which stops working at NU7: without this step, Xcode reports the missing
 Run it again after pulling changes to `vendor/`.
 
 Then open `ios/Zignal/Zignal.xcodeproj`:
-- Cmd+U runs the 154 app tests and the 2 UI tests. They cover:
+- Cmd+U runs the 163 app tests and the 2 UI tests. They cover:
   - PIN rules and the wrong-PIN wait (the count starting over only after 2 hours with no wrong
     PIN, never with an unlock or a restart, and an unreadable counter), the three-PIN vault
     (duress and panic), the panic PIN never showing a recovery phrase, and a timing test for
@@ -585,8 +592,9 @@ Then open `ios/Zignal/Zignal.xcodeproj`:
   - recovery phrases, and the demo chat across restarts;
   - payment request encoding and address checks, invite parsing against a real invite from
     the core, copying an invite as text and clearing it at lock and at the next unlock,
-    refusing an invite used before, and asking before a chat with an existing contact
-    starts over;
+    refusing an invite used before, asking before a chat with an existing contact starts
+    over, and a name for a contact, typed on either phone, with the invite found from its
+    first message;
   - memo filtering, wallet settings and messages (Tor on for a new profile, kept as it was
     for one saved by an earlier version), the default servers, where a restore starts
     scanning, waiting for stopped wallets and for settings changes, and removing the SDK's
@@ -651,6 +659,10 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   is paid for once. "Checking" waits for the wallet to catch up with the network; if that
   takes more than a minute (no server reached, or a long sync), it says so. Zignal keeps
   trying.
+- **After a long pause:** a sent message counts as not sent only once the wallet has scanned
+  past the block its transaction expires at. Until the wallet has caught up with the
+  network, "Tap to send again" sends nothing while a copy may still be mined, and says it is
+  checking.
 - **Sending again days later:** a message sent again two or more UTC days after it was
   written still carries the conversation tag of the day it was written, so the contact's
   phone doesn't read it, while this phone shows it delivered. Until the fix (see Roadmap),
@@ -940,8 +952,9 @@ match the git history; the rows after October 28 were made on `dev`.
 | 2026-11-25 | `6c01d4d` | `dev` and `main`: new messages are marked on the chat list; an optional daily reminder |
 | 2026-11-25 | `d7e1793` | `dev` and `main`: a reminder after a length of time, once or repeating |
 | 2026-11-25 | `72ba91f` | `dev` and `main`: block times checked against block height; fixes from an outside review (tag `private-testing-4`) |
-| 2026-11-26 | `b650f2d` | `dev`: the height clock instead of the phone's date; fixes from two reviews |
-| 2026-11-26 | `615f969` | `dev`: notes for Zcash developers |
+| 2026-11-26 | `b650f2d` | `dev` and `main`: the height clock instead of the phone's date; fixes from two reviews |
+| 2026-11-26 | `615f969` | `dev` and `main`: notes for Zcash developers |
+| 2026-11-26 | `6853f15` | `dev` and `main`: a request that can't get through Tor says so; Save on the Reminder screen made safe (tag `private-testing-5`) |
 
 ## Credits
 

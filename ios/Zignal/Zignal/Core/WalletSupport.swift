@@ -111,7 +111,8 @@ enum WalletStart {
     /// Sapling activation: no shielded wallet can start earlier.
     static let earliestHeight = 419_200
     /// NU7's activation block and its time (2026-11-06 02:34 UTC). After it, a block about every
-    /// 25 seconds; used only to tell a height that can't have been mined yet.
+    /// 25 seconds, and every 20 once NU7.1 (ZIP 223) activates; used only to tell a height that
+    /// can't have been mined yet.
     static let nu7Height = 3_543_405
     static let nu7Time = Date(timeIntervalSince1970: 1_793_932_440)
     /// Shown in the height field as an example: a block a little before October 1, 2026.
@@ -157,11 +158,13 @@ enum WalletStart {
         return .valid(height)
     }
 
-    /// About how far the chain has got at `now`, plus a week, so a phone clock that's a little
-    /// off never refuses a real height.
+    /// About how far the chain could have got at `now`, plus a week, so a phone clock that's a
+    /// little off never refuses a real height. Counted at the fastest spacing that may apply,
+    /// 20 seconds (NU7.1, ZIP 223, whenever it activates): too high only lets a typo through to
+    /// the SDK, too low would refuse a real height.
     static func likelyTip(now: Date) -> Int {
         let seconds = max(0, now.timeIntervalSince(nu7Time))
-        return nu7Height + Int(seconds / 25) + 7 * 3_456
+        return nu7Height + Int(seconds / 20) + 7 * 4_320
     }
 
     /// The height handed to the SDK, which starts from its newest checkpoint at or below it.
@@ -292,6 +295,59 @@ enum InviteCode {
     /// Recognizes an invite seen before without keeping the invite itself: SHA-256 of its bytes.
     static func fingerprint(_ invite: Data) -> Data {
         Data(SHA256.hash(data: invite))
+    }
+
+    /// The invite's ID: its last 16 bytes in zkw-core's layout (magic, address length, address,
+    /// bundle, ID). The first message of the chat it starts carries the same ID
+    /// (`ZkwMemo.inviteID`). Nil if the invite is too short to hold the inviter's key and an ID.
+    static func inviteID(_ invite: Data) -> Data? {
+        let bytes = [UInt8](invite)
+        guard bytes.count > 6 else { return nil }
+        let addressLength = Int(bytes[4]) << 8 | Int(bytes[5])
+        guard bytes.count >= 6 + addressLength + 32 + 16 else { return nil }
+        return Data(bytes[(bytes.count - 16)...])
+    }
+}
+
+/// The one rule for a contact's name, wherever it is typed: trimmed, 40 characters at most.
+enum ContactName {
+    /// The name as it is kept, or nil when nothing is left of it.
+    static func clean(_ text: String) -> String? {
+        let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// The names typed for invites that haven't been answered yet (`InviteName`).
+enum InviteNames {
+    /// As many as wait at a time; one more pushes out the oldest.
+    static let limit = 20
+    /// How long a name waits for its invite's first message, in seconds: as long as an invite
+    /// can work at the most. An invite stops working when its prekeys are dropped, 21 days
+    /// after they were made (zkw-core, `SPK_LIFETIME_S` + `SPK_GRACE_S`), so 14 to 21 days
+    /// after the invite was. A name never outlives the invite it was typed for.
+    static let lifetime: UInt64 = 21 * 86_400
+
+    /// Sets or changes the name for one invite; an empty name removes it.
+    static func set(_ names: inout [InviteName], id: Data, name: String, made: UInt64) {
+        names.removeAll { $0.id == id }
+        guard let name = ContactName.clean(name) else { return }
+        names.append(InviteName(id: id, name: name, made: made))
+        if names.count > limit { names.removeFirst(names.count - limit) }
+    }
+
+    /// The name for the invite that was just answered, taken off the list.
+    static func take(_ names: inout [InviteName], id: Data) -> String? {
+        guard let index = names.firstIndex(where: { $0.id == id }) else { return nil }
+        return names.remove(at: index).name
+    }
+
+    /// Drops the names whose invites are too old to be answered. `now` is the chain's time
+    /// (`ChainClock`), never the phone's. Returns true if any went.
+    static func dropExpired(_ names: inout [InviteName], now: UInt64) -> Bool {
+        let before = names.count
+        names.removeAll { now > $0.made && now - $0.made > lifetime }
+        return names.count != before
     }
 }
 
@@ -428,6 +484,44 @@ enum InterruptedSends {
     }
 }
 
+/// When one of our transactions counts as expired: it was never mined, and the wallet has
+/// scanned past its expiry height, so it has read every block the transaction could be in.
+/// Measured from the wallet's fully scanned height, never from the chain tip: after a long
+/// pause the tip is far ahead of what has been scanned, and a message mined meanwhile would
+/// show as not sent, and "Tap to send again" would pay for it twice.
+enum TransactionExpiry {
+    static func hasExpired(minedHeight: Int?, expiryHeight: Int?, fullyScanned: Int) -> Bool {
+        guard minedHeight == nil, let expiryHeight, expiryHeight > 0 else { return false }
+        return fullyScanned > expiryHeight
+    }
+}
+
+/// What "Tap to send again" does for a message that shows as not sent (`ProfileSession.retry`).
+/// It never pays for a message twice: while one of its transactions may still be mined, or
+/// the wallet couldn't be read, nothing new goes out.
+enum SendAgain: Equatable {
+    /// Nothing is sent: the wallet holds a copy that may still be mined and hasn't caught up
+    /// with the network yet, a copy is mined already (the next pass marks it delivered), or
+    /// the wallet's transactions couldn't be read.
+    case wait
+    /// The wallet has caught up and its copy is still waiting to be mined: that same
+    /// transaction goes out again, with no new fee.
+    case resend(Data)
+    /// No copy can be mined any more (none was made, or it expired): a new transaction.
+    case sendNew
+
+    /// `sent`: our transactions that are mined or may still be (`WalletEngine.sentMemos`), nil
+    /// if they couldn't be read. `caughtUp`: `WalletEngine.isCaughtUp`.
+    static func step(firstMemo: Data, sent: [SentTransaction]?, caughtUp: Bool) -> SendAgain {
+        guard let sent else { return .wait }
+        if sent.contains(where: { $0.mined && $0.memos.contains(firstMemo) }) { return .wait }
+        guard let copy = InterruptedSends.waitingCopy(of: firstMemo, in: sent) else { return .sendNew }
+        return caughtUp ? .resend(copy.txid) : .wait
+    }
+
+    static let waitText = "Checking whether this message already went out. The wallet is still catching up with the network, so nothing was sent again. Try again once it says Up to date."
+}
+
 /// zkw envelopes as they look in a memo. Their header can be read without any key.
 enum ZkwMemo {
     /// The memo starts like a zkw envelope of protocol v0.3: 0xFF, "ZW", version 2.
@@ -438,6 +532,30 @@ enum ZkwMemo {
     /// The envelope is a chat's first message (type INIT).
     static func opensChat(_ memo: Data) -> Bool {
         isEnvelope(memo) && memo[memo.startIndex + 4] == 0x03
+    }
+
+    /// The ID of the invite that a chat's first message answers, read from the message's own
+    /// memos. An INIT message's first part starts with that ID, in the clear (zkw-core,
+    /// `session::initiate`), and the core accepts the message only for an invite it made
+    /// itself. `memo` is the memo that completed the message, and `memos` the transaction's
+    /// memos in the order they were read. The ID is taken only from the one first part of the
+    /// same message (same message ID, tag and number of parts) that comes before `memo`, as the
+    /// core read it. Two such first parts, which only someone holding two of this phone's
+    /// invites could make, leave it unknown which one the core used: nil, so no name is given.
+    /// Nil for every other memo.
+    static func inviteID(opening memo: Data, among memos: [Data]) -> Data? {
+        guard opensChat(memo), let end = memos.firstIndex(of: memo) else { return nil }
+        let done = [UInt8](memo)
+        var found: [UInt8]?
+        for (index, candidate) in memos.enumerated() where opensChat(candidate) {
+            let bytes = [UInt8](candidate)
+            guard bytes[13] == 0, bytes[14] == done[14], Array(bytes[5..<13]) == Array(done[5..<13]),
+                  Array(bytes[15..<23]) == Array(done[15..<23]) else { continue }
+            guard found == nil, index <= end else { return nil }
+            found = bytes
+        }
+        guard let first = found, Int(first[23]) << 8 | Int(first[24]) >= 16 else { return nil }
+        return Data(first[25..<41])
     }
 }
 

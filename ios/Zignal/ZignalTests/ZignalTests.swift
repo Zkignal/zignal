@@ -1020,6 +1020,173 @@ struct InviteGuardTests {
     }
 }
 
+/// A contact can be named as the chat starts: on the Add contact screen, and for the person an
+/// invite is made for. The names stay on the phone.
+@MainActor
+struct InviteNameTests {
+    /// One memo of a chat's first message (type INIT), laid out as zkw-core's envelope.
+    private func initMemo(messageID: UInt8, chunk: UInt8, of total: UInt8, body: [UInt8]) -> Data {
+        var bytes: [UInt8] = [0xFF, 0x5A, 0x57, 0x02, 0x03] + [UInt8](repeating: 7, count: 8)
+        bytes += [chunk, total] + [UInt8](repeating: messageID, count: 8)
+        bytes += [UInt8(body.count >> 8), UInt8(body.count & 0xFF)] + body
+        return Data(bytes + [UInt8](repeating: 0, count: 512 - bytes.count))
+    }
+
+    /// The layouts must match zkw-core's: a real invite, and the real first message made from it.
+    @Test func aFirstMessageNamesTheInviteItAnswers() throws {
+        let anna = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        let ben = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        let invite = try anna.createInvite(myAddress: Data(sampleAddress.utf8))
+        let id = try #require(InviteCode.inviteID(invite))
+        #expect(id.count == 16)
+        #expect(id == Data(invite.suffix(16)))
+        let out = try ben.startFromInvite(invite: invite, myAddress: Data(sampleAddress.utf8), firstText: "hi")
+        #expect(out.memos.count > 1) // a first message always takes several memos
+        for memo in out.memos {
+            #expect(ZkwMemo.inviteID(opening: memo, among: out.memos) == id)
+        }
+        // Read in another order, the memo that completes the message comes after its first part.
+        let backwards = Array(out.memos.reversed())
+        let completing = try #require(backwards.last)
+        #expect(ZkwMemo.inviteID(opening: completing, among: backwards) == id)
+        // Another invite from the same person has another ID.
+        let second = try anna.createInvite(myAddress: Data(sampleAddress.utf8))
+        #expect(InviteCode.inviteID(second) != id)
+        // Long enough for the inviter's key, too short for an ID after it.
+        let short = Data("ZWI1".utf8) + Data([0, 3]) + Data("u1q".utf8) + Data(count: 40)
+        #expect(InviteCode.inviterID(short) != nil)
+        #expect(InviteCode.inviteID(short) == nil)
+    }
+
+    @Test func theIDComesFromTheFirstChunkOfTheSameMessage() {
+        let id = [UInt8](1...16)
+        let first = initMemo(messageID: 1, chunk: 0, of: 2, body: id + [9, 9])
+        let last = initMemo(messageID: 1, chunk: 1, of: 2, body: [8, 8, 8])
+        #expect(ZkwMemo.inviteID(opening: last, among: [first, last]) == Data(id))
+        // The first chunk of another message in the same transaction doesn't count.
+        let other = initMemo(messageID: 2, chunk: 0, of: 1, body: [UInt8](repeating: 5, count: 16))
+        #expect(ZkwMemo.inviteID(opening: last, among: [other, last]) == nil)
+        #expect(ZkwMemo.inviteID(opening: last, among: [other, first, last]) == Data(id))
+        // A first chunk too short to hold an ID, and a memo that doesn't open a chat.
+        let short = initMemo(messageID: 3, chunk: 0, of: 1, body: [1, 2, 3])
+        #expect(ZkwMemo.inviteID(opening: short, among: [short]) == nil)
+        let message = Data([0xFF, 0x5A, 0x57, 0x02, 0x10]) + Data(count: 507)
+        #expect(ZkwMemo.inviteID(opening: message, among: [message, first]) == nil)
+    }
+
+    @Test func namesAreTrimmedKeptShortAndTakenOnce() {
+        #expect(ContactName.clean("  Sam \n") == "Sam")
+        #expect(ContactName.clean(" \n ") == nil)
+        #expect(ContactName.clean(String(repeating: "a", count: 60))?.count == 40)
+
+        var names: [InviteName] = []
+        let one = Data(repeating: 1, count: 16)
+        let two = Data(repeating: 2, count: 16)
+        InviteNames.set(&names, id: one, name: " Sam ", made: 100)
+        InviteNames.set(&names, id: two, name: "Ria", made: 200)
+        InviteNames.set(&names, id: one, name: "Samir", made: 100) // typed again: replaced
+        #expect(names.map { $0.name } == ["Ria", "Samir"])
+        InviteNames.set(&names, id: two, name: "  ", made: 200) // emptied: forgotten
+        #expect(names.map { $0.name } == ["Samir"])
+        #expect(InviteNames.take(&names, id: two) == nil)
+        #expect(InviteNames.take(&names, id: one) == "Samir")
+        #expect(InviteNames.take(&names, id: one) == nil) // a name is used once
+        #expect(names.isEmpty)
+    }
+
+    @Test func onlyTheNewestNamesWaitAndOldOnesGo() {
+        var names: [InviteName] = []
+        for i in 0..<(InviteNames.limit + 3) {
+            InviteNames.set(&names, id: Data(repeating: UInt8(i), count: 16), name: "n\(i)", made: UInt64(i))
+        }
+        #expect(names.count == InviteNames.limit)
+        #expect(names.first?.name == "n3")
+
+        let made: UInt64 = 1_795_000_000
+        var waiting = [InviteName(id: Data(repeating: 1, count: 16), name: "Old", made: made),
+                       InviteName(id: Data(repeating: 2, count: 16), name: "New", made: made + 86_400)]
+        #expect(!InviteNames.dropExpired(&waiting, now: made + InviteNames.lifetime))
+        #expect(InviteNames.dropExpired(&waiting, now: made + InviteNames.lifetime + 1))
+        #expect(waiting.map { $0.name } == ["New"])
+        // A chain time behind the invite's drops nothing.
+        #expect(!InviteNames.dropExpired(&waiting, now: 0))
+        #expect(waiting.count == 1)
+    }
+
+    @Test func inviteNamesAreKeptAcrossSavesAndOlderFilesHaveNone() async throws {
+        let old = Data(#"{"version":1,"inbox":"AQ==","contacts":[],"messages":[]}"#.utf8)
+        #expect(try JSONDecoder().decode(ProfileData.self, from: old).inviteNames == nil)
+
+        let store = try makeTempStore()
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        var data = try ProfileSession.emptyData(keys: keys)
+        #expect(data.inviteNames == nil)
+        let waiting = [InviteName(id: Data(repeating: 4, count: 16), name: "Sam", made: 7)]
+        data.inviteNames = waiting
+        try store.reset(with: [(data, keys)])
+        let session = try await ProfileSession.open(keys: keys, store: store)
+        let own = WalletSettings(servers: [.init(host: "lwd.example.net", port: 9067)], torEnabled: false)
+        await session.updateWalletSettings(own) // any save
+        #expect(try store.load(keys)?.inviteNames == waiting)
+        // A name can only be given to an invite made since this unlock: anything else is ignored.
+        session.nameInvite("zignal:AAAA", "Nobody")
+        #expect(try store.load(keys)?.inviteNames == waiting)
+    }
+
+    /// Someone holding two of this phone's invites could put a first part naming one invite in
+    /// front of the real first part of a message answering the other, in one transaction.
+    /// Which one the core used can't be told from the memos, so no name is given.
+    @Test func twoFirstPartsForOneMessageGiveNoName() {
+        let realID = [UInt8](1...16)
+        let fake = initMemo(messageID: 1, chunk: 0, of: 2, body: [UInt8](repeating: 0xAB, count: 16) + [9, 9])
+        let first = initMemo(messageID: 1, chunk: 0, of: 2, body: realID + [9, 9])
+        let last = initMemo(messageID: 1, chunk: 1, of: 2, body: [8, 8, 8])
+        #expect(ZkwMemo.inviteID(opening: last, among: [fake, first, last]) == nil)
+        #expect(ZkwMemo.inviteID(opening: last, among: [first, last, fake]) == nil)
+        // A first part after the memo that completed the message isn't the one the core read.
+        #expect(ZkwMemo.inviteID(opening: last, among: [last, first]) == nil)
+        // A first part with another tag or number of parts belongs to another message.
+        var otherTag = [UInt8](fake)
+        otherTag[5] = 1
+        var otherTotal = [UInt8](fake)
+        otherTotal[14] = 3
+        #expect(ZkwMemo.inviteID(opening: last, among: [Data(otherTag), Data(otherTotal), first, last])
+            == Data(realID))
+    }
+}
+
+/// "Tap to send again" never pays for a message twice, also after a long pause.
+struct SendAgainTests {
+    @Test func aSendExpiresOnlyOnceTheWalletHasScannedPastIt() {
+        // Expiry height 1,000: it can still be mined in that block.
+        #expect(!TransactionExpiry.hasExpired(minedHeight: nil, expiryHeight: 1_000, fullyScanned: 999))
+        #expect(!TransactionExpiry.hasExpired(minedHeight: nil, expiryHeight: 1_000, fullyScanned: 1_000))
+        #expect(TransactionExpiry.hasExpired(minedHeight: nil, expiryHeight: 1_000, fullyScanned: 1_001))
+        // Mined, or without an expiry: never.
+        #expect(!TransactionExpiry.hasExpired(minedHeight: 990, expiryHeight: 1_000, fullyScanned: 5_000))
+        #expect(!TransactionExpiry.hasExpired(minedHeight: nil, expiryHeight: 0, fullyScanned: 5_000))
+        #expect(!TransactionExpiry.hasExpired(minedHeight: nil, expiryHeight: nil, fullyScanned: 5_000))
+    }
+
+    @Test func sendAgainWaitsUntilTheWalletKnows() {
+        let first = Data(repeating: 1, count: 512)
+        let copy = SentTransaction(txid: Data(repeating: 9, count: 32), memos: [first], mined: false)
+        let other = SentTransaction(txid: Data(repeating: 8, count: 32),
+                                    memos: [Data(repeating: 2, count: 512)], mined: false)
+        // A copy that may still be mined, before the wallet has caught up: nothing goes out.
+        #expect(SendAgain.step(firstMemo: first, sent: [other, copy], caughtUp: false) == .wait)
+        // Caught up and still waiting: the same transaction again, no new fee.
+        #expect(SendAgain.step(firstMemo: first, sent: [other, copy], caughtUp: true) == .resend(copy.txid))
+        // A mined copy, or a wallet that couldn't be read: nothing goes out either.
+        let mined = SentTransaction(txid: copy.txid, memos: [first], mined: true)
+        #expect(SendAgain.step(firstMemo: first, sent: [mined], caughtUp: true) == .wait)
+        #expect(SendAgain.step(firstMemo: first, sent: nil, caughtUp: true) == .wait)
+        // No copy that can still be mined (none made, or it expired): a new transaction.
+        #expect(SendAgain.step(firstMemo: first, sent: [other], caughtUp: false) == .sendNew)
+        #expect(SendAgain.step(firstMemo: first, sent: [], caughtUp: true) == .sendNew)
+    }
+}
+
 /// Why the app reads each message at its block time: the core finds a message's chat by a
 /// tag that changes every day, and accepts only yesterday's, today's and tomorrow's.
 struct MessageTimingTests {
@@ -2374,5 +2541,17 @@ struct ContactAddressTests {
         #expect(!ContactAddress.isValid(Self.orchardOnly + "&amount=5"))
         #expect(!ContactAddress.isValid(Self.orchardOnly.uppercased()))
         #expect(!ContactAddress.isValid(""))
+    }
+}
+
+/// NU7.1 (ZIP 223) moves blocks from 25 to 20 seconds. The "not mined yet" check must never
+/// refuse a real height, even if every block since NU7 had come 20 seconds apart.
+struct BlockSpacingTests {
+    @Test func aRealHeightIsNeverRefusedWhenBlocksComeFaster() {
+        let later = WalletStart.nu7Time.addingTimeInterval(365 * 86_400)
+        let fastest = WalletStart.nu7Height + 365 * 86_400 / 20
+        #expect(WalletStart.likelyTip(now: later) >= fastest)
+        #expect(WalletStart.check(String(fastest), now: later) == .valid(fastest))
+        #expect(WalletStart.check("35434050", now: later) == .notMinedYet)
     }
 }

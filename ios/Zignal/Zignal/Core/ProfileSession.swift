@@ -79,6 +79,11 @@ final class ProfileSession {
     @ObservationIgnored private var wipePending: Bool?
     @ObservationIgnored private var wipeCleanPasses: Int?
     @ObservationIgnored private var acceptedInvites: [Data]
+    /// Names waiting for their invites' first messages (`ProfileData.inviteNames`).
+    @ObservationIgnored private var inviteNames: [InviteName]
+    /// The chain's time at which each invite made since this unlock was made, by invite ID.
+    /// Only these invites can be given a name; one that has been answered leaves the list.
+    @ObservationIgnored private var invitesMade: [Data: UInt64] = [:]
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var refreshAgain = false
     /// Messages being sent again right now, so a second tap can't send them twice.
@@ -104,6 +109,7 @@ final class ProfileSession {
         wipePending = loaded.data.wipePending
         wipeCleanPasses = loaded.data.wipeCleanPasses
         acceptedInvites = loaded.data.acceptedInvites ?? []
+        inviteNames = loaded.data.inviteNames ?? []
     }
 
     /// Records one pass of finishing a silent wipe (see `ProfileData.wipeCleanPasses`). A
@@ -226,8 +232,8 @@ final class ProfileSession {
     }
 
     func rename(_ peer: Data, to name: String) {
-        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
-        guard !trimmed.isEmpty, let i = contacts.firstIndex(where: { $0.id == peer }) else { return }
+        guard let trimmed = ContactName.clean(name),
+              let i = contacts.firstIndex(where: { $0.id == peer }) else { return }
         contacts[i].name = trimmed
         persist()
     }
@@ -328,15 +334,23 @@ final class ProfileSession {
         // lost on the network, or cut short by a lock). The SDK resends that one on its own, so a
         // new transaction could be paid for twice: send the same one again instead.
         let known = Set(messages.compactMap { $0.status == .failed ? nil : $0.txid })
-        let sent = (try? await wallet.sentMemos(except: known)) ?? []
+        let sent = try? await wallet.sentMemos(except: known)
         guard !isClosed, messages.first(where: { $0.id == id })?.status == .failed else { return }
-        if let first = memos.first, let copy = InterruptedSends.waitingCopy(of: first, in: sent) {
+        // Never pay twice: while a copy may still be mined in a block the wallet hasn't read
+        // (after a long pause, say), or the wallet couldn't be read, nothing goes out.
+        let step = memos.first.map { SendAgain.step(firstMemo: $0, sent: sent, caughtUp: wallet.isCaughtUp) }
+            ?? .sendNew
+        if step == .wait {
+            errorText = SendAgain.waitText
+            return
+        }
+        if case .resend(let txid) = step {
             updateMessage(id) { $0.status = .sending }
             do {
-                try await wallet.resend(txid: copy.txid)
+                try await wallet.resend(txid: txid)
                 updateMessage(id) {
                     $0.status = .sent
-                    $0.txid = copy.txid
+                    $0.txid = txid
                     $0.interrupted = nil
                 }
             } catch {
@@ -477,6 +491,8 @@ final class ProfileSession {
                 // lifetime, and with them every invite made from them, so it waits for the two
                 // clocks to agree: a server reporting block times weeks ahead can't end invites.
                 if let agreedNow, try inbox.rotatePrekeysIfDue(now: agreedNow) { changed = true }
+                // A name typed for an invite that is too old to be answered goes too.
+                if let agreedNow, InviteNames.dropExpired(&inviteNames, now: agreedNow) { changed = true }
                 // A chat's first message before anything else, so a second message sent right
                 // after it is readable in the same pass, whatever order the wallet lists them in.
                 let order = IncomingReading.order(incoming.map { $0.memos })
@@ -489,7 +505,8 @@ final class ProfileSession {
                     var read = false
                     for memo in item.memos {
                         if let event = try inbox.receive(memo: memo, now: item.time) {
-                            handle(event, at: Date(timeIntervalSince1970: TimeInterval(item.time)))
+                            handle(event, at: Date(timeIntervalSince1970: TimeInterval(item.time)),
+                                   invite: ZkwMemo.inviteID(opening: memo, among: item.memos))
                             read = true
                         }
                     }
@@ -576,7 +593,20 @@ final class ProfileSession {
         guard !isClosed else { throw CancellationError() }
         let invite = try inbox.createInvite(myAddress: Data(address.utf8))
         try save() // the inbox must remember this invite to answer it later
+        // So the invite can be given a name while it is on screen (`nameInvite`).
+        if let id = InviteCode.inviteID(invite) { invitesMade[id] = agreed }
         return InviteCode.encode(invite)
+    }
+
+    /// Remembers who an invite made since this unlock is for, so the chat it starts opens under
+    /// that name instead of "New contact" (see `handle`). An empty name forgets it. The name
+    /// stays in this profile's encrypted file: it never goes into the invite, a memo or a log.
+    func nameInvite(_ code: String, _ name: String) {
+        guard !isClosed, let invite = InviteCode.decode(code), let id = InviteCode.inviteID(invite),
+              let made = invitesMade[id] else { return }
+        let before = inviteNames
+        InviteNames.set(&inviteNames, id: id, name: name, made: made)
+        if inviteNames != before { persist() }
     }
 
     /// What accepting an invite would do. Checked when the invite is scanned or pasted, and again
@@ -603,7 +633,9 @@ final class ProfileSession {
     /// Starts a chat from a contact's invite and sends the first message. Returns the contact.
     /// An invite from an existing contact starts that chat over only with `replacing` (the
     /// screen asks first); an invite this profile accepted before is always refused.
-    func acceptInvite(_ code: String, firstText: String, replacing: Bool = false) async -> Data? {
+    /// `name`: what to call a new contact, instead of "New contact". It stays on this phone.
+    func acceptInvite(_ code: String, firstText: String, name: String = "",
+                      replacing: Bool = false) async -> Data? {
         let text = firstText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isClosed, !text.isEmpty else { return nil }
         guard let wallet, wallet.canTransact else {
@@ -626,7 +658,10 @@ final class ProfileSession {
             let before = try inboxBefore()
             let out = try inbox.startFromInvite(invite: invite, myAddress: Data(address.utf8), firstText: text)
             let isNew = contact(inviter) == nil
-            if isNew { contacts.append(Contact(id: inviter, name: "New contact", added: Date())) }
+            if isNew {
+                contacts.append(Contact(id: inviter, name: ContactName.clean(name) ?? "New contact",
+                                        added: Date()))
+            }
             // Saved with the first message, before anything leaves the phone.
             let fingerprint = InviteCode.fingerprint(invite)
             let rememberedBefore = acceptedInvites
@@ -725,12 +760,20 @@ final class ProfileSession {
 
     // MARK: - Receiving
 
-    /// `date`: when the message was sent, as far as we know (its block time).
-    private func handle(_ event: ZkwEvent, at date: Date = Date()) {
+    /// `date`: when the message was sent, as far as we know (its block time). `invite`: the ID
+    /// of the invite the message answers, when it is a chat's first (`ZkwMemo.inviteID`).
+    private func handle(_ event: ZkwEvent, at date: Date = Date(), invite: Data? = nil) {
         switch event {
         case .newSession(let peer, let text), .message(let peer, let text):
+            // A chat opened from one of this profile's invites takes the name typed for that
+            // invite (`nameInvite`), once. A contact who is already here keeps their name.
+            var given: String?
+            if case .newSession = event, let invite {
+                given = InviteNames.take(&inviteNames, id: invite)
+                invitesMade[invite] = nil
+            }
             if contact(peer) == nil {
-                contacts.append(Contact(id: peer, name: "New contact", added: Date()))
+                contacts.append(Contact(id: peer, name: given ?? "New contact", added: Date()))
             }
             var message = ChatMessage.incoming(text, from: peer, date: date)
             // New until its chat has been on screen (see `chatOpened`).
@@ -772,7 +815,8 @@ final class ProfileSession {
                                wipePending: wipePending, wipeCleanPasses: wipeCleanPasses,
                                acceptedInvites: acceptedInvites.isEmpty ? nil : acceptedInvites,
                                walletDateNeeded: walletDateNeeded ? true : nil,
-                               walletStartHeight: walletStartHeight)
+                               walletStartHeight: walletStartHeight,
+                               inviteNames: inviteNames.isEmpty ? nil : inviteNames)
         try data.seal(inbox: inbox, demo: demo, keys: keys)
         try store.save(data, keys)
     }

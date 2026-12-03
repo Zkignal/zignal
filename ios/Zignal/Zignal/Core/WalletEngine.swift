@@ -26,7 +26,7 @@ final class WalletEngine {
         var incoming: [(txid: Data, time: UInt64, memos: [Data])] = []
         /// Transactions that are in a block.
         var mined: Set<Data> = []
-        /// Our transactions that expired without being mined.
+        /// Our transactions that expired without being mined (`TransactionExpiry`).
         var expired: Set<Data> = []
         /// The wallet had scanned every block when this was read. Before that, newer blocks
         /// can be scanned before older ones, so a reply can show up before the message that
@@ -51,6 +51,15 @@ final class WalletEngine {
         case .stopped, .failed: return false
         default: return true
         }
+    }
+
+    /// The wallet has scanned every block up to the chain tip it knows of (one block of
+    /// slack, for one that has just arrived). Until then, one of our transactions may be
+    /// mined in a block it hasn't read yet (`SendAgain`).
+    var isCaughtUp: Bool {
+        guard let sync = synchronizer else { return false }
+        let state = sync.latestState
+        return state.latestBlockHeight > 0 && state.fullyScannedHeight + 1 >= state.latestBlockHeight
     }
 
     /// Called whenever new or newly mined transactions may be readable.
@@ -183,9 +192,15 @@ final class WalletEngine {
         let transactions = try await sync.allTransactions()
             .filter { $0.accountUUID == account.id }
             .sorted { ($0.minedHeight ?? .max, $0.index ?? 0) < ($1.minedHeight ?? .max, $1.index ?? 0) }
+        // Expired only once the wallet has read every block the transaction could be in
+        // (`TransactionExpiry`), not by the SDK's state, which goes by the chain tip.
+        let fullyScanned = sync.latestState.fullyScannedHeight
         for tx in transactions {
             if tx.minedHeight != nil { snapshot.mined.insert(tx.rawID) }
-            if tx.state == .expired || tx.isExpiredUmined == true { snapshot.expired.insert(tx.rawID) }
+            if TransactionExpiry.hasExpired(minedHeight: tx.minedHeight, expiryHeight: tx.expiryHeight,
+                                            fullyScanned: fullyScanned) {
+                snapshot.expired.insert(tx.rawID)
+            }
             guard !tx.isSentTransaction, !processed.contains(tx.rawID) else { continue }
             // Mined at a height the height clock can't date (below its oldest anchor, so
             // older than Zignal itself, or no real height at all): it can't carry a message
@@ -241,9 +256,11 @@ final class WalletEngine {
     func sentMemos(except known: Set<Data>) async throws -> [SentTransaction] {
         guard let sync = synchronizer, let account else { return [] }
         var found: [SentTransaction] = []
+        let fullyScanned = sync.latestState.fullyScannedHeight
         for tx in try await sync.allTransactions()
         where tx.accountUUID == account.id && tx.isSentTransaction && !known.contains(tx.rawID)
-            && tx.state != .expired && tx.isExpiredUmined != true {
+            && !TransactionExpiry.hasExpired(minedHeight: tx.minedHeight, expiryHeight: tx.expiryHeight,
+                                             fullyScanned: fullyScanned) {
             let outputs = await sync.getTransactionOutputs(for: tx).map(Self.reduce)
             if let memos = SentMemos.extract(from: outputs), !memos.isEmpty {
                 found.append(SentTransaction(txid: tx.rawID, memos: memos, mined: tx.minedHeight != nil))

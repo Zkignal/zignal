@@ -11,6 +11,54 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-03
+
+### Changed
+- **A typed block height is checked against 20-second blocks.** When a wallet is restored
+  from a block height, a height the chain can't have reached yet is refused. That bound now
+  counts blocks at 20 seconds, the spacing NU7.1 (ZIP 223, voted on December 1) brings, so a
+  real height is never refused once blocks come faster (`WalletStart.likelyTip`). 1 new test
+  (163 app tests).
+
+### Fixed
+- **"Tap to send again" can't pay twice after a long pause.** A sent message now counts as
+  expired only once the wallet has scanned past the block its transaction expires at
+  (`TransactionExpiry`), not by the network's newest block. After the app had been closed
+  for about 50 minutes or more, the newest block was past the expiry before the wallet had
+  read the block the message was mined in: it showed as not sent, and sending it again paid
+  for it twice. "Tap to send again" also sends nothing while the wallet holds a copy that
+  may still be mined and hasn't caught up with the network, when a copy is mined already, or
+  when the wallet can't be read; it says it is checking whether the message already went out
+  (`SendAgain`). Nothing runs in the background: the checks happen while the app is open. 2
+  new tests.
+
+### Added
+- **Name a contact as the chat starts.** On the Add contact screen an optional Name field
+  sits above the first message. On the invite screen, "Who is this invite for?" keeps a name
+  for that invite: when its first message arrives, the chat opens under that name instead of
+  "New contact". The phone finds the invite from the message itself: a chat's first message
+  has always started with its invite's ID (`ZkwMemo.inviteID`, `InviteCode.inviteID`), so
+  nothing in an invite or a message changes, and an older version on the other phone works
+  as before. Names stay in the profile's encrypted file and are never sent. One typed for an
+  invite that nobody answers is dropped after 21 days of chain time, the longest an invite
+  can work, and at most 20 wait at a time (`InviteNames`). A transaction with two first
+  parts for one message, which only someone holding two of your invites could make, names
+  nobody: the chat opens as "New contact". 6 new tests.
+- **A robustness test for the Rust core.** `zkw-core/tests/fuzz_receive.rs` feeds mutated
+  and random memos and invites into the core and fails if anything panics, printing what
+  went in. A panic in the app's bridge would leave the core unusable until the app restarts,
+  and the same memo would stop it again after the restart. Until now only the Python
+  reference had been fuzzed. No extra crates; `cargo test` runs 10,000 rounds,
+  `ZKW_FUZZ_ROUNDS=200000 cargo test --release --test fuzz_receive` a longer run. The core
+  robustness test also changes only a few bytes in a real memo's body in a fifth of its
+  rounds, so they reach decryption and the handshake.
+
+### Documentation
+- **Notes for Zcash developers, note 6: network-wide ceilings.** The shielded budget per
+  block (ZIP 218, and ZIP 223 once it activates), what it allows for memo messages, the
+  default expiry and how to tell a transaction has expired, and what the fee shows while
+  wallets move to ZIP 2009's fee.
+
 ## 2026-11-26
 
 ### Security
@@ -53,12 +101,12 @@ the same commit.
   Nothing was sent or fetched another way. Try again in a few minutes, or choose another
   server under Network.", on a failed send and on the wallet's status line (`TorTrouble`).
   One known cause is reported in the Tor library this SDK copy uses (Arti 0.43; note 3 of
-  `docs/NOTES-FOR-ZCASH-DEVELOPERS.md`).
+  `docs/NOTES-FOR-ZCASH-DEVELOPERS.md`). (`6853f15`)
 - **Save on the Reminder screen runs once and changes nothing without permission.** Save
   could be tapped again while the first save was still running, and with notifications
   turned off for Zignal it cleared the daily reminder before saying so. Save is now off
   while a save runs, and whatever needs permission is set before anything is cleared. From
-  an outside review. 1 new test (154 app tests).
+  an outside review. 1 new test (154 app tests). (`6853f15`)
 
 ### Documentation
 - **Notes for Zcash developers** (`docs/NOTES-FOR-ZCASH-DEVELOPERS.md`): what building
