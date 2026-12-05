@@ -11,6 +11,16 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-05
+
+### Documentation
+- **Correction to developer note 6: NU7.1's default expiry.** ZIP 223 says wallets should
+  raise the default expiry from 120 to 150 blocks once 20-second blocks activate, which keeps
+  it at 50 minutes. The note said so at first (`1c75271`); the next change (`c92af5c`) wrongly
+  replaced that with "ZIP 223 doesn't set the default expiry". The note gives the ZIP's rule
+  again and says it was wrong for a time. Nothing in the app changes: it reads each
+  transaction's own expiry height.
+
 ## 2026-12-03
 
 ### Changed
@@ -64,8 +74,8 @@ the same commit.
   every message comes next, and asking another project for its relay is gone (Zignal relies
   on Tor, not on relays run by others). Security notes add NU7.1, `curve25519-dalek` and the
   yanked `pin-project-lite`; the test device model is no longer named. The developer notes
-  add getting ready for NU7.1 and fuzzing a memo protocol, and note 6 no longer gives a
-  default expiry for NU7.1 that ZIP 223 doesn't set.
+  add getting ready for NU7.1 and fuzzing a memo protocol. Note 6's sentence on NU7.1's
+  default expiry was replaced with a wrong one, corrected in a later entry. (`c92af5c`)
 
 ## 2026-11-26
 

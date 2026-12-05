@@ -217,10 +217,13 @@ messages to as few memos as we can.
 
 **ZIP 223 (NU7.1).** The community poll of December 1, 2026 backed 20-second blocks; at the
 time of writing NU7.1 has no activation height. ZIP 223 lowers the budget to 264 units per
-block, so the per-second ceiling stays the same. ZIP 223 doesn't set the default expiry:
-count expiry in blocks, and check the delta your library uses after activation (120 blocks
-is 40 minutes at 20 seconds). Anything that turns heights into times needs the new spacing
-from the activation height on; in Zignal that is `HeightClock` in
+block, so the per-second ceiling stays the same. It also says wallets should raise the
+default expiry from 120 to 150 blocks for a transaction whose target height is at or after
+activation, which keeps it at 50 minutes. Count expiry in blocks, and check the delta your
+library uses after activation: one still at 120 blocks gives 40 minutes. (A version of this
+note published on December 3, 2026 said ZIP 223 doesn't set the default expiry. It does.)
+Anything that turns heights into times needs the new spacing from the activation height on;
+in Zignal that is `HeightClock` in
 [`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift).
 
 **Telling that a transaction has expired.** A wallet that scans the newest blocks first can
