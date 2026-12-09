@@ -424,8 +424,9 @@ address and when, is a separate problem, and the app can only solve part of it.
   turned on. Turn it on under Network.
 - **When Tor can't connect,** Zignal says so ("Zignal couldn't reach the server over
   Tor...") and sends or fetches nothing another way. Try again later. One known cause,
-  reported in November 2026, is in the Tor library this SDK copy uses (Arti 0.43): see note
-  3 of the [notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md).
+  reported in November 2026, was in the Tor library version this SDK copy used until
+  December 2026 (Arti 0.43; it is 0.44 now): see note 3 of the
+  [notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md).
 - **No wallet identifier:** until November 12, the wallet also sent all of its transparent
   addresses on every sync, directly even with Tor on, which let the server recognize the
   same wallet across IP addresses, VPN exits and Tor. Zignal uses shielded addresses only
@@ -618,7 +619,7 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 - **Message length shows in the fee:** each memo adds an output, so the fee (and the number of
   actions in the transaction) shows roughly how long a message was. Padding to fixed sizes
   would hide it at a higher fee; that's on the roadmap.
-- **Remaining RustSec advisories** in the SDK's dependencies (checked December 2, 2026):
+- **Remaining RustSec advisories** in the SDK's dependencies (checked December 9, 2026):
   - through arti (the Tor client, on for new profiles), with no compatible fix yet: `rsa`
     (RUSTSEC-2023-0071; the Marvin attack targets private-key decryption, and a Tor client
     only verifies signatures) and `crypto-bigint` (RUSTSEC-2026-0387; used for SSH key
@@ -633,26 +634,42 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   - `url` 2.5.8 (RUSTSEC-2026-0592): `Url::origin()` on a URL with thousands of nested
     `blob:` prefixes overflows the stack. It comes in through arti; neither Zignal nor the
     SDK's Rust code calls `origin()`. Version 2.5.9 fixes it and is a compatible update;
-    it goes into the lock with the next rebuild of the SDK's Rust library;
+    it isn't in the lock yet;
+  - `serde_json` 1.0.151 (RUSTSEC-2026-0649, -0650 and -0659, December 6, 2026): crafted
+    JSON can overflow the stack, skip validation or produce a broken error message. As far
+    as we can tell, the library reads JSON from outside only for exchange rates and the
+    SDK's voting calls, and Zignal uses neither; Tor keeps some of its own state as JSON
+    files inside the app's container. Version 1.0.157 fixes all three and is a compatible
+    update; it isn't in the lock yet;
   - `chrono` and `humantime` are marked unmaintained (RUSTSEC-2026-0543 and
     RUSTSEC-2026-0542, informational): no known vulnerability;
   - `bincode` 2.0.1 and `paste` 1.0.15 are marked unmaintained too (informational);
   - `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620): wrong results in its AVX-512 backend,
     which only x86-64 builds with nightly Rust use. iPhones and Apple-silicon Macs are arm64;
-  - `pin-project-lite` 0.2.17 was yanked on December 2, 2026 (its macro let some unsound code
-    compile). Nothing shows it reaches us; it moves to 0.2.19 with the next update of the
-    SDK's Rust library;
   - in `zkw-ffi`'s own lock file, `basic-toml` 0.1.10 (RUSTSEC-2026-0374), `bincode` 1.3.3
     (RUSTSEC-2025-0141) and `paste` 1.0.15 (RUSTSEC-2024-0436) are marked unmaintained
     (informational): no known vulnerability. All three come in through UniFFI, which
     generates the Swift bindings.
 
   Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
-- **Tor library version:** the Tor client is arti 0.43. Since mid-November 2026 it can fail
-  to build a circuit when the Tor network's hourly consensus lacks one line; Zignal then says
-  it couldn't reach the server over Tor. librustzcash raised arti to 0.44 for this; moving
-  the SDK copy there is the next change to `vendor/`. Newer arti releases need a newer
-  librustzcash ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)).
+- **Tor library version:** the Tor client is arti 0.44, which is Arti 2.5.0 of June 30, 2026
+  (it was 0.43 until December 2026, which could fail to build a circuit at all; see "When
+  Tor can't connect" above). 0.44 is the newest version librustzcash builds with. The newest
+  Arti is 2.9.0 (arti 0.49, December 1, 2026), and three releases since 2.5.0 fixed security
+  issues. Zignal's Tor doesn't have those fixes:
+  - Arti 2.7.0 (October 1, 2026): one issue the Tor Project rates high (TROVE-2026-047:
+    half-closed streams could be used to use up memory and for a "dropped cells" side
+    channel) and five it rates medium, four of them in how a client downloads and reads the
+    Tor network's directory (TROVE-2026-028, -029, -046, -048);
+  - Arti 2.8.0 and 2.9.0: low-severity issues, dependency updates, and a changed list of
+    directory authorities (one was removed over a possible compromise and replaced).
+
+  With Tor on, the light server still doesn't see your IP address. What these issues weaken
+  is Tor itself: as we read them, most need a hostile relay or directory server, and one
+  (TROVE-2026-048) can stop Tor from working when the network's consensus takes a form this
+  version rejects. Zignal moves when librustzcash does
+  ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)). The list
+  is from [Arti's changelog](https://gitlab.torproject.org/tpo/core/arti/-/blob/main/CHANGELOG.md).
 - **Open app only:** messages arrive while the app is unlocked and synced. There are no push
   notifications, which would need a Zignal server. What arrived is marked new on the chat
   list, and optional reminders (notifications your iPhone makes, always the same words:
@@ -765,7 +782,8 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 - **Next: post-quantum protection for every message,** with forward secrecy, not only the
   handshake. It changes the protocol, so chats will start over once.
-- **Tor library update** to arti 0.44 (see Security notes).
+- **Tor library update** past arti 0.44 to a current Arti, as soon as librustzcash builds
+  with one (see Security notes).
 - **Ready for NU7.1:** the Zcash library update and the height clock's new spacing, before
   the upgrade activates.
 - **Hide which transactions the wallet reads.** Two ways are being measured: cover fetches,

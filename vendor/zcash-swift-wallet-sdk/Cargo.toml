@@ -94,8 +94,8 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 
 # Tor
-fs-mistrust = "0.14"
-tor-rtcompat = "0.43"
+fs-mistrust = "0.15"
+tor-rtcompat = "0.44"
 rust_decimal = { version = "1", default-features = false, features = ["c-repr"] }
 # - The "static" feature is required for the "compression" default feature of arti-client.
 xz2 = { version = "0.1", features = ["static"] }
@@ -144,7 +144,28 @@ lto = true
 # author and reviewer should have certainty that the revision *will end up
 # merged to `main`* so that commits in our history can always be successfully
 # built.
-# Zignal fork: no librustzcash git pins; builds on the NU7 releases of 2026-10-21/22.
+# Zignal fork: the librustzcash crates are pinned to one commit: the NU7 releases of
+# 2026-10-21/22 (tag zcash_client_backend-0.25.0) plus the single commit after it, which
+# only raises arti-client and tor-rtcompat to 0.44 and fs-mistrust to 0.15 (and the
+# minimum Rust to 1.91). No source file changes in it. Arti 0.43 can't build a circuit
+# when the Tor consensus lacks its bandwidth-weights line. Every librustzcash crate in
+# Cargo.lock is listed, so one copy of each is built. equihash comes out as 0.3.0
+# instead of the later 0.3.1 release: zcash_primitives only re-exports it and nothing
+# in this library calls it. The pins go when zcash_client_backend 0.26 is released.
+equihash = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+f4jumble = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_encoding = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_pool_migration = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
 
 # Reinstate together with the voting dependencies above:
 # zcash_voting = { git = "https://github.com/valargroup/zcash_voting.git", rev = "e53e74487d31ad0f5713580fb2f0222b53ae9db8" }

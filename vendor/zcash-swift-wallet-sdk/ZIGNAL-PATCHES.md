@@ -22,7 +22,8 @@ releases came out on October 21-22, 2026.
   moved to librustzcash's NU7 releases from crates.io: zcash_protocol 0.11, zcash_address 0.14,
   zcash_primitives and zcash_proofs 0.31, zcash_keys 0.17, zcash_client_backend 0.25,
   zcash_client_sqlite 0.23, pczt 0.10, orchard 0.16, sapling-crypto 0.9, rand 0.10. No git
-  dependencies.
+  dependencies at that point; since the Tor update (below) the 14 librustzcash crates come
+  from one librustzcash commit.
   - Source updates for the new crate APIs: the system random number generator is now passed as
     `UnwrapErr<SysRng>` (rand 0.10), transaction building takes a clock, unified addresses
     carry a revision, the encoded unified spending key comes back wrapped as a secret, and the
@@ -33,7 +34,8 @@ releases came out on October 21-22, 2026.
   - Patch releases with security fixes: `tokio` 1.53.3 (RUSTSEC-2026-0386), and, used by arti,
     the Tor client, `zstd` 0.13.4, `zstd-safe` 7.4.0, `zstd-sys` 2.1.2 (RUSTSEC-2026-0391,
     -0398, -0403, -0410) and `event-listener` 5.4.2 (RUSTSEC-2026-0221).
-  - RustSec advisories left in `Cargo.lock` (November 25, 2026):
+  - RustSec advisories left in `Cargo.lock` (December 9, 2026; the README's Security notes
+    also list the crates marked unmaintained):
     - through arti, the Tor client (on for new profiles), with no compatible fix: `rsa`
       (RUSTSEC-2023-0071; the Marvin attack targets private-key decryption, and a Tor client
       only verifies signatures) and `crypto-bigint` (RUSTSEC-2026-0387; SSH key parsing for
@@ -42,15 +44,21 @@ releases came out on October 21-22, 2026.
       memory when it opens a database together with a crafted `-wal` file. Only the app writes
       these databases (the wallet's and Tor's), inside its own container. The fix
       (`libsqlite3-sys` 0.39 with `rusqlite` 0.41) needs newer releases of librustzcash and
-      arti: `zcash_client_sqlite` 0.23, `libzcashlc` and `tor-dirmgr` 0.43 use `rusqlite` 0.37;
+      arti: `zcash_client_sqlite` 0.23, `libzcashlc` and `tor-dirmgr` 0.44 use `rusqlite` 0.37;
     - `rustix` 1.1.4 (RUSTSEC-2026-0486, informational): unsound when an extended-attribute
       call gets an empty buffer. It comes in through `tempfile` (used by arti and
       `libzcashlc`); Zignal makes no such call. Version 1.1.6 fixes it and is a compatible
       update; it isn't in the lock yet;
     - `url` 2.5.8 (RUSTSEC-2026-0592): `Url::origin()` on a URL with thousands of nested
       `blob:` prefixes overflows the stack. It comes in through arti; neither Zignal nor
-      `rust/` calls `origin()`. Version 2.5.9 fixes it and is a compatible update, for the
-      next rebuild of this library.
+      `rust/` calls `origin()`. Version 2.5.9 fixes it and is a compatible update; it isn't
+      in the lock yet;
+    - `serde_json` 1.0.151 (RUSTSEC-2026-0649, -0650, -0659): crafted JSON can overflow the
+      stack, skip validation or produce a broken error message. `rust/` parses JSON from
+      outside only in the exchange-rate and voting calls, which Zignal doesn't use. Version
+      1.0.157 fixes all three and is a compatible update; it isn't in the lock yet;
+    - `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620): wrong results in its AVX-512 backend,
+      which only x86-64 builds with nightly Rust use. This library is built for arm64.
   - EIP-681 parsing and the Orchard-to-Ironwood pool migration are left out; Zignal doesn't use
     them. `rust/src/eip681.rs` and `rust/src/migration.rs` are stubs that
     `Scripts/gen_stubs.py` generates from the upstream files of the same name: same C
@@ -72,6 +80,39 @@ releases came out on October 21-22, 2026.
 
     rustup target add aarch64-apple-ios aarch64-apple-ios-sim
     ./Scripts/build-ios-ffi.sh
+
+## Change: the Tor client moves to arti 0.44 (after the Zecathon submission)
+
+**Problem.** With arti 0.43, Tor could fail to build a circuit when the Tor network's
+consensus lacked its `bandwidth-weights` line (note 3 of
+[`docs/NOTES-FOR-ZCASH-DEVELOPERS.md`](../../docs/NOTES-FOR-ZCASH-DEVELOPERS.md)); Zignal then
+couldn't send or fetch with Tor on. `zcash_client_backend` 0.25.0 from crates.io needs arti
+0.43.
+
+**Change** (`Cargo.toml` and `Cargo.lock` only; no source file):
+- `[patch.crates-io]` takes the 14 librustzcash crates in the lock from librustzcash commit
+  `9a3ffd33a8cd05be03d3fddceeeb571cb3208b61` instead of crates.io: equihash, f4jumble, pczt,
+  zcash_address, zcash_client_backend, zcash_client_sqlite, zcash_encoding, zcash_keys,
+  zcash_pool_migration, zcash_primitives, zcash_proofs, zcash_protocol, zcash_transparent and
+  zip321. That commit is the `zcash_client_backend` 0.25.0 release plus one commit, which
+  raises arti-client and tor-rtcompat from 0.43 to 0.44, fs-mistrust from 0.14 to 0.15 and
+  the minimum Rust from 1.89 to 1.91. It changes no source file.
+- This crate's own `tor-rtcompat` and `fs-mistrust` move to 0.44 and 0.15.
+- Checked on the build machine, file by file: each pinned crate against the released crate
+  of the same version. They are the same except `zcash_client_backend`'s `CHANGELOG.md` (the
+  Arti note), `zcash_encoding`'s `CHANGELOG.md` (three lines) and one test-only line in
+  `f4jumble`'s `src/lib.rs`. `equihash` is pinned at 0.3.0 where crates.io has 0.3.1, which
+  stops `is_valid_solution` from panicking on odd parameters; `zcash_primitives` only
+  re-exports the crate and nothing in this library calls it.
+- 51 other packages changed in `Cargo.lock`, almost all of them arti's own crates. Every new
+  version is the one in librustzcash's lock file at that commit, except `pin-project-lite`
+  0.2.19: every 0.2.x version from 0.2.7 to 0.2.18 has been yanked. `ipnet`, new with this
+  update, is held at 2.12.2, the version upstream built with, not the 2.12.3 released a few
+  days before. Nothing else was moved, so the compatible updates named above (`url`,
+  `rustix`, `serde_json`) are still to come.
+- arti 0.44 is Arti 2.5.0 of June 30, 2026. Three Arti releases since then fixed security
+  issues; the README's Security notes ("Tor library version") say which. They need a newer
+  librustzcash.
 
 ## Fix: `stop()` could be undone by the SDK itself
 

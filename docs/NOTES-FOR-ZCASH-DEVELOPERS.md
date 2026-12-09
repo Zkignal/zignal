@@ -152,10 +152,20 @@ Read from the source of SDK 3.0.0 as Zignal builds it. With Tor turned on:
   ([zodl-inc/slipstream#37](https://github.com/zodl-inc/slipstream/pull/37)) that since
   November 15, 2026 the Tor network's consensus sometimes lacks its `bandwidth-weights` line,
   and that Arti 0.43 then gives every guard a weight of zero and can't build a circuit; Arti
-  0.44 picks one at random instead. Our build of the SDK's Rust layer is on Arti 0.43, so
-  with Tor on, sending and fetching can stall until the line is back. We haven't confirmed
-  the cause ourselves. Moving to 0.44 is our next change to the SDK copy; if yours is on
-  0.43, look at it too.
+  0.44 picks one at random instead. We haven't confirmed the cause ourselves. Our build of
+  the SDK's Rust layer moved to 0.44 in December 2026, by taking the librustzcash crates
+  from librustzcash commit `9a3ffd33`: the `zcash_client_backend` 0.25.0 release plus the one
+  commit that raises Arti. If yours is on 0.43, look at it too.
+- **Arti 0.44 is Arti 2.5.0, of June 30, 2026.** It is the newest Arti any librustzcash
+  builds with: `main` moved to it on December 9, 2026. Arti 2.7.0 (October 1, 2026; arti
+  0.47) fixed an issue the Tor Project rates high in how half-closed streams are handled
+  (TROVE-2026-047: memory use and a "dropped cells" side channel) and five it rates medium,
+  four of them in how a client downloads and reads the directory (TROVE-2026-028, -029,
+  -046, -048). Arti 2.8.0 and 2.9.0 added low-severity fixes, dependency updates and a
+  changed list of directory authorities. A wallet that uses librustzcash's Tor support
+  doesn't have these fixes until librustzcash builds with a newer Arti
+  ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)). The details
+  are in [Arti's changelog](https://gitlab.torproject.org/tpo/core/arti/-/blob/main/CHANGELOG.md).
 
 ## 4. Swift SDK 3.0.0 after NU7
 

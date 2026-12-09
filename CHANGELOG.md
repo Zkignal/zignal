@@ -11,6 +11,36 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-09
+
+### Changed
+- **The Tor library moves from arti 0.43 to 0.44.** With 0.43, Tor could fail to build a
+  circuit when the Tor network's consensus lacked one line, and Zignal then said it couldn't
+  reach the server over Tor (developer note 3). Only `Cargo.toml` and `Cargo.lock` of the SDK
+  copy change: the 14 librustzcash crates come from librustzcash commit `9a3ffd33`, which is
+  the `zcash_client_backend` 0.25.0 release plus the one commit that raises Arti. `equihash`
+  goes back from 0.3.1 to 0.3.0 with that pin; nothing in the library calls the function
+  0.3.1 fixed. `pin-project-lite` moves to 0.2.19, since every 0.2.x version from 0.2.7 to
+  0.2.18 has been yanked. Checked: the lock file against librustzcash's, package by package;
+  the pinned crates' files against the released crates; 163 app tests and 2 UI tests; and on
+  an iPhone with Tor on: sending, receiving, syncing after a lock, and Tor switched off and
+  on again. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
+
+### Security
+- **arti 0.44 is not the current Tor.** It is Arti 2.5.0 (June 30, 2026), the newest
+  librustzcash builds with. Arti 2.7.0, 2.8.0 and 2.9.0 fixed security issues since, one of
+  them rated high by the Tor Project. Zignal gets those fixes when librustzcash moves. The
+  README's Security notes ("Tor library version") say what they are and what they mean with
+  Tor on.
+- **RustSec advisories checked again (December 9, 2026).** New on the list: three in
+  `serde_json` 1.0.151, published December 6; Zignal doesn't use the calls that parse JSON
+  from outside. `pin-project-lite` is off the list.
+
+### Documentation
+- Developer note 3 says our build is on arti 0.44 now, and has a new point on how far that
+  is behind current Arti. README: "When Tor can't connect", "Tor library version", the
+  advisory list and the roadmap.
+
 ## 2026-12-05
 
 ### Documentation
@@ -19,7 +49,7 @@ the same commit.
   it at 50 minutes. The note said so at first (`1c75271`); the next change (`c92af5c`) wrongly
   replaced that with "ZIP 223 doesn't set the default expiry". The note gives the ZIP's rule
   again and says it was wrong for a time. Nothing in the app changes: it reads each
-  transaction's own expiry height.
+  transaction's own expiry height. (`f8ee3d7`)
 
 ## 2026-12-03
 
