@@ -27,8 +27,9 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
-| Dec 15 | **Ready for the NU8 network upgrade.** NU8 activates at Zcash mainnet block 3,685,000, expected on December 17, 2026. The wallet library now knows the upgrade, so Zignal keeps syncing and sending after that block; earlier versions stop syncing there until they are updated. A light server that serves no data for the current shielded pool is refused again, a check that had been off since NU7. |
-| Dec 15 | **"Tap to send again" on a later day writes the message again.** A message's memos carry the day they were written on, and a contact's phone reads them only within a day of it. Once no copy can be mined any more and the day has changed, the text is encrypted again with the new day's tag, so it is read. Every message now shows its date, memo count and status, and a name typed for an invite is saved as it is typed. |
+| Dec 15 | **Ready for the NU8 network upgrade.** NU8 activates at Zcash mainnet block 3,685,000, expected on December 17, 2026. The wallet library now knows the upgrade, so Zignal keeps syncing and sending after that block; earlier versions stop syncing there until they are updated. A light server that serves no data for the current shielded pool is refused again, a check that had been off since NU7. (`cb38171`) |
+| Dec 15 | **"Tap to send again" on a later day writes the message again.** A message's memos carry the day they were written on, and a contact's phone reads them only within a day of it. Once no copy can be mined any more and the day has changed, the text is encrypted again with the new day's tag, so it is read. Every message now shows its date, memo count and status, and a name typed for an invite is saved as it is typed. (`81f7654`) |
+| Dec 9 | **The Tor library moves to arti 0.44.** With 0.43, Tor could fail to connect when the Tor network's consensus lacked one line, and Zignal then couldn't reach its server over Tor. (`aca4ec2`) |
 | Dec 3 | **Name a contact as the chat starts.** An optional Name field on the Add contact screen, and "Who is this invite for?" on the invite screen. Names stay on the phone and are never sent. (`1c75271`) |
 | Dec 3 | **"Tap to send again" can't pay twice after a long pause.** A sent message counts as expired only once the wallet has scanned past the block its transaction expires at. While a copy may still be mined, Send again sends nothing and says it is checking. Nothing runs in the background. (`1c75271`) |
 | Dec 3 | **Ready for 20-second blocks** in the restore screen's height check, a robustness test for the Rust core, and a note for Zcash developers on network-wide limits. (`1c75271`) |
@@ -39,7 +40,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Branch or tag | What it holds |
 |---|---|
-| `main` | Releases: tested versions of `dev`, each tagged (`private-testing-1` to `-5`). |
+| `main` | Releases: tested versions of `dev`, each tagged (`private-testing-1` to `-7`). |
 | `dev` | Where work continues. |
 | tag `zecathon-final` | The Zecathon submission (October 28, 2026), exactly as submitted. |
 | `nu7` (tag `zecathon-nu7`) | The submission plus only the SDK update for NU7, tested on mainnet past activation. |
@@ -177,7 +178,7 @@ that's on the roadmap.
 ## Try it
 
 - **In a browser:** [the Zignal demo](https://zkignal.github.io/zignal-demo/experience.html), a simulation with the app's own screens and text: no wallet, no keys, nothing sent.
-- **TestFlight:** private testing started in November 2026, with internal testers invited
+- **TestFlight:** private testing started in November 2026, with testers invited
   by the developer; a public link comes later. Until then, build from source with Xcode
   (see Build and test); a free Apple ID can install it on your own iPhone.
 - **Two iPhones:** on each, set PINs and back up the recovery phrase, then fund the wallet
@@ -798,11 +799,11 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
     and payments are version 6. What the wallet does with ZEC sent to it in a version 7
     transaction hasn't been tested.
   - The light server you use must run NU8-ready software, or syncing stops until it does.
-- **NU7.1 (20-second blocks):** a community poll on December 1, 2026 backed it (ZIP 223); it
-  has no activation height yet. Before it activates, Zignal needs a Zcash library that knows
-  the upgrade (or sending stops working) and the height clock's new block spacing (or block
-  times drift by about a day every four days). The restore screen's height check already
-  allows for 20-second blocks.
+- **20-second blocks (ZIP 223):** a community poll on December 1, 2026 backed them. The
+  proposal is still a draft and is not part of NU8, so blocks stay 25 seconds apart. If it
+  is scheduled, Zignal needs a Zcash library that knows that upgrade (or sending stops
+  working) and the height clock's new block spacing (or block times drift by about a day
+  every four days). The restore screen's height check already allows for 20-second blocks.
 
 ## Roadmap
 
@@ -810,8 +811,9 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   handshake. It changes the protocol, so chats will start over once.
 - **Tor library update** past arti 0.44 to a current Arti, as soon as librustzcash builds
   with one (see Security notes).
-- **Ready for NU7.1:** the Zcash library update and the height clock's new spacing, before
-  the upgrade activates.
+- **After NU8:** a Zcash library that reads version 7 transactions, on a current
+  librustzcash instead of Zignal's backport. If 20-second blocks (ZIP 223) are scheduled:
+  the height clock's new spacing, before they activate.
 - **Hide which transactions the wallet reads.** Two ways are being measured: cover fetches,
   where the wallet also fetches other shielded transactions from the same blocks, in random
   order and after a random delay, so the server can't tell which one it wanted; and private
@@ -854,6 +856,9 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-11-26 | `b650f2d` | The height clock instead of the phone's date |
 | 2026-11-26 | `6853f15` | Release `private-testing-5` |
 | 2026-12-03 | `1c75271` | Contact names; "Tap to send again" can't pay twice |
+| 2026-12-09 | `aca4ec2` | The Tor library on arti 0.44; release `private-testing-6` |
+| 2026-12-15 | `81f7654` | "Tap to send again" on a later day; date, memos and status on every message |
+| 2026-12-15 | `cb38171` | Ready for NU8, on Zignal's public copy of librustzcash |
 
 ## Credits
 

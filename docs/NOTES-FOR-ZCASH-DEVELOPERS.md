@@ -2,8 +2,8 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know. Updated December 2026:
-notes 6 to 8 are new.
+note says what we saw, where the code is, and what we don't know. Updated December 15, 2026:
+note 7 is rewritten for NU8, and note 6 says where 20-second blocks stand.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -15,7 +15,7 @@ licence (see [LICENSE](../LICENSE) and `vendor/`).
 4. [Swift SDK 3.0.0 after NU7](#4-swift-sdk-300-after-nu7)
 5. [Binary data in memos](#5-binary-data-in-memos)
 6. [Network-wide ceilings](#6-network-wide-ceilings)
-7. [Getting ready for NU7.1](#7-getting-ready-for-nu71-20-second-blocks)
+7. [Getting ready for a network upgrade](#7-getting-ready-for-a-network-upgrade-what-nu8-took)
 8. [Fuzzing a memo protocol](#8-fuzzing-a-memo-protocol)
 
 ## 1. How crowded shielded blocks are (measured on mainnet)
@@ -225,10 +225,11 @@ spread over 15 memos takes 16 (20 per block). Today's use is far below that (not
 of 62 Ironwood transactions per 100 blocks), but every app shares the same budget. We keep
 messages to as few memos as we can.
 
-**ZIP 223 (NU7.1).** The community poll of December 1, 2026 backed 20-second blocks; at the
-time of writing NU7.1 has no activation height. ZIP 223 lowers the budget to 264 units per
-block, so the per-second ceiling stays the same. It also says wallets should raise the
-default expiry from 120 to 150 blocks for a transaction whose target height is at or after
+**ZIP 223 (20-second blocks).** A community poll on December 1, 2026 backed 20-second
+blocks. The proposal is still a draft, and it is not among the ZIPs that NU8 deploys (ZIP 280),
+so blocks stay 25 seconds apart for now. If it is scheduled: ZIP 223 lowers the budget to 264
+units per block, so the per-second ceiling stays the same. It also says wallets should raise
+the default expiry from 120 to 150 blocks for a transaction whose target height is at or after
 activation, which keeps it at 50 minutes. Count expiry in blocks, and check the delta your
 library uses after activation: one still at 120 blocks gives 40 minutes. (A version of this
 note published on December 3, 2026 said ZIP 223 doesn't set the default expiry. It does.)
@@ -248,28 +249,44 @@ action from block 3,590,000. Wallets move to it at different times, and the fee 
 so until most have moved, the fee shows which rule a wallet follows. Zignal still pays 5,000
 per action; it moves when its Zcash library does.
 
-## 7. Getting ready for NU7.1 (20-second blocks)
+## 7. Getting ready for a network upgrade: what NU8 took
 
-**Where it stands.** A community poll on December 1, 2026 backed ZIP 223, which moves the
-block target spacing from 25 to 20 seconds. At the time of writing, NU7.1 has no activation
-height: a separate deployment ZIP sets it. librustzcash has a branch that adds the next
-network upgrade's consensus branch ID (`0x42E13092`), with no activation height yet.
+**Where it stands.** NU8 (ZIP 280) activates on mainnet at block 3,685,000, expected on
+December 17, 2026. It has been active on testnet since block 4,726,000 (December 11). Its
+consensus branch ID is `0x42E13092`. The mainnet height was set on December 13, less than four
+days before activation. 20-second blocks (ZIP 223) are not part of it (note 6). This note was
+written before activation.
 
 **What an app on a light wallet needs before activation.**
 - **A Zcash library that knows the upgrade.** A new upgrade means a new consensus branch ID.
   A library that doesn't know it builds transactions that are invalid after activation, and
   syncing stops: what happened to SDK 3.0.0's prebuilt library at NU7 (note 4).
+- **Check where the upgrade lands in your library's history.** NU8 was added to
+  librustzcash's `main` branch only. On December 14 its maintenance branches for the NU7
+  releases (`maint/zcash_primitives-0.31.x`, for example) had no NU8. A wallet pinned to
+  those releases has to move to `main`, with every API change since, or carry the upgrade
+  itself. We backported three small commits (the upgrade and its two activation heights)
+  onto the commit we build from, and published the result:
+  [Zkignal/librustzcash, branch `zignal/nu8-on-zcb-0.25.0`](https://github.com/Zkignal/librustzcash/tree/zignal/nu8-on-zcb-0.25.0).
+  It doesn't read version 7 transactions, NU8's new format; versions 5 and 6 stay valid
+  after NU8.
+- **Don't tie a check to one upgrade's branch ID.** Swift SDK 3.0.0 refuses a light server
+  that serves no Ironwood data, but only while the server's consensus branch ID is NU6.3's
+  own (`ValidateServerAction`). So the check stopped running at NU7, and nobody had turned
+  it off. Compare heights instead: at or after the activation. Our build runs it again from
+  the NU6.3 height on (`ZIGNAL-PATCHES.md` in `vendor/zcash-swift-wallet-sdk/`).
 - **Anything that turns heights into times** needs the new spacing from the activation
-  height on. A clock that keeps assuming 25 seconds runs 5 seconds per block fast: more than
-  a day off after about 17,280 blocks, four days. In Zignal that is one new row in
-  `HeightClock`'s spacing table, added once the height is known.
+  height on, when an upgrade changes it. NU8 doesn't. A clock that keeps assuming 25 seconds
+  after a move to 20 runs 5 seconds per block fast: more than a day off after about 17,280
+  blocks, four days. In Zignal that would be one new row in `HeightClock`'s spacing table.
 - **Limits on heights a user types** (a restore height, say) should count at the fastest
   spacing that may apply, so a real height is never refused. Ours, `WalletStart.likelyTip`
   in [`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift), counts 20
   seconds already.
 - **Expiry** in blocks, not minutes (note 6).
 - **Your light server** must run software that knows the upgrade, or syncing stops until it
-  does.
+  does. Its answer to `GetLightdInfo` names the next upgrade and its height (`upgradeName`,
+  `upgradeHeight`); Swift SDK 3.0.0 doesn't use them.
 
 ## 8. Fuzzing a memo protocol
 

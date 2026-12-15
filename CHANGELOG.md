@@ -20,7 +20,7 @@ the same commit.
   The check ran only while the chain was on NU6.3's own branch ID, so it had been off since
   NU7 (November 6). It now runs from the NU6.3 activation height on
   (`ValidateServerAction`). It costs one small request at the start of each sync, over Tor
-  when Tor is on.
+  when Tor is on. (`cb38171`)
 - **"Tap to send again" on a later day writes the message again.** A message's memos carry
   a tag made from the UTC day they were written on, and the contact's phone reads a message
   only if it is mined the day before, on, or the day after that day. Sent again later than
@@ -36,7 +36,7 @@ the same commit.
   the unused key of the first try, as it does for any message that never arrives. The
   wallet still sends its own unexpired transaction again first, so a message is paid for
   once. 2 new app tests and 1 new reference test, with two real inboxes: the saved memos
-  aren't read two days on, the text encrypted again is, and the chat carries on.
+  aren't read two days on, the text encrypted again is, and the chat carries on. (`81f7654`)
 
 ### Changed
 - **Ready for the NU8 network upgrade.** NU8 activates at mainnet block 3,685,000 (expected
@@ -54,17 +54,27 @@ the same commit.
   and `zcash_primitives` (67), the 14 crates compiled with this library's features, the
   library built for the iPhone and the Simulator, 169 app tests and 2 UI tests, and sending,
   receiving and syncing on an iPhone before the upgrade. It has not yet synced past a live
-  NU8 activation. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
+  NU8 activation. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`. (`cb38171`)
 - **Every message shows its date, how many memos it took and its status.** The line under a
   message gives the time for today, the day and time for an earlier day and the full date
   for an earlier year; the memo count, now for received messages too (read from the memo's
   header; messages received before this change show none); and the status: sending, sent,
   delivered, "sent, waiting for a first reply" or received. A message that wasn't sent, or
   is being checked, shows its date and memo count above "Not sent. Tap to send again."
-  (`MessageCaption`, `ZkwMemo.parts`). 4 new tests (169 app tests).
+  (`MessageCaption`, `ZkwMemo.parts`). 4 new tests (169 app tests). (`81f7654`)
 - **A name typed for an invite is saved as it is typed,** not only when the keyboard or the
   screen closes: an invite can be answered while its screen is still open, and the chat
-  then opens under the name on screen.
+  then opens under the name on screen. (`81f7654`)
+
+### Documentation
+- **Docs brought up to date for the release.** README: the release tags (`private-testing-1`
+  to `-7`), a row for the Tor library and the commits of the newest rows in "What's new",
+  the development log, and 20-second blocks (ZIP 223), which are still a draft and not part
+  of NU8: the known limits and the roadmap no longer call them NU7.1. Notes for Zcash
+  developers: note 7 is rewritten as "Getting ready for a network upgrade: what NU8 took"
+  (where the upgrade landed in librustzcash, Zignal's public backport, and a server check in
+  the Swift SDK that was tied to one upgrade's branch ID and so stopped at the next one),
+  and note 6 says where ZIP 223 stands. The entries of December 15 now name their commits.
 
 ## 2026-12-09
 
