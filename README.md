@@ -27,6 +27,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 15 | **"Tap to send again" on a later day writes the message again.** A message's memos carry the day they were written on, and a contact's phone reads them only within a day of it. Once no copy can be mined any more and the day has changed, the text is encrypted again with the new day's tag, so it is read. Every message now shows its date, memo count and status, and a name typed for an invite is saved as it is typed. |
 | Dec 3 | **Name a contact as the chat starts.** An optional Name field on the Add contact screen, and "Who is this invite for?" on the invite screen. Names stay on the phone and are never sent. (`1c75271`) |
 | Dec 3 | **"Tap to send again" can't pay twice after a long pause.** A sent message counts as expired only once the wallet has scanned past the block its transaction expires at. While a copy may still be mined, Send again sends nothing and says it is checking. Nothing runs in the background. (`1c75271`) |
 | Dec 3 | **Ready for 20-second blocks** in the restore screen's height check, a robustness test for the Rust core, and a note for Zcash developers on network-wide limits. (`1c75271`) |
@@ -45,7 +46,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 **Tested** on iPhones and the Simulator on Zcash mainnet since November 1: wallets upgraded
 from the Zecathon build, messages both ways with Tor on and off before and after NU7,
 interrupted sends (no second fee), restores of one or both profiles, and two profiles
-messaging each other on one iPhone. 163 app tests and 2 UI tests pass.
+messaging each other on one iPhone. 169 app tests and 2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -132,7 +133,8 @@ scans the restored profile's new invite and is asked before the chat starts over
 - **Invites:** show a single-use QR code on one phone, scan or paste it on the other, and
   send a first message. Each contact gets a fresh shielded address. Either side can name the
   contact as the chat starts; names stay on the phone.
-- **Delivery status:** sending, sent, delivered (in a block), or not sent, with tap to resend.
+- **Delivery status:** every message shows when it was sent, how many memos it took and its
+  status: sending, sent, delivered (in a block), not sent (with tap to send again) or received.
   A send cut short by locking the app shows sent while its transaction waits, then delivered
   once it's in a block. Until a first reply has been read in a chat, its messages say
   "sent, waiting for a first reply" instead of delivered.
@@ -528,10 +530,11 @@ binary, which stops working at NU7: without this step, Xcode reports the missing
 Run it again after pulling changes to `vendor/`.
 
 Then open `ios/Zignal/Zignal.xcodeproj`:
-- Cmd+U runs the 163 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
+- Cmd+U runs the 169 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
   and the three-PIN vault; the Secure Enclave seal; storage, tamper checks and wipes;
   recovery phrases and restores; invites, contact names and the safety checks around them;
-  sending, delivery, interrupted sends and "Tap to send again"; the chain's clock and the
+  sending, delivery, interrupted sends, "Tap to send again" and the line under each
+  message; the chain's clock and the
   height clock; the pasteboard; Tor errors; and the privacy manifest. The test names in
   `ios/Zignal/ZignalTests/ZignalTests.swift` say what each one checks.
 - The Zcash SDK is a local package in `vendor/`. On the first build Xcode downloads its Swift
@@ -579,10 +582,14 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   past the block its transaction expires at. Until the wallet has caught up with the
   network, "Tap to send again" sends nothing while a copy may still be mined, and says it is
   checking.
-- **Sending again days later:** a message sent again two or more UTC days after it was
-  written still carries the conversation tag of the day it was written, so the contact's
-  phone doesn't read it, while this phone shows it delivered. Until the fix (see Roadmap),
-  write such a message again instead.
+- **Sending again on a later day:** a message's memos carry a tag made from the UTC day
+  they were written on, and the contact's phone reads a message only if it is mined within a
+  day of that. So once no copy of a message can be mined any more and the day has changed,
+  "Tap to send again" encrypts the text again as a new message with the new day's tag. It
+  keeps its place in the chat here; on the contact's phone it arrives after the messages
+  sent since, and the unused key of the first try stays on that phone with the keys the
+  ratchet keeps for messages that haven't arrived. On the same day the saved memos go out
+  again unchanged.
 - **The chain's time comes from the light server, checked by height:** Zignal's clock is the
   time in the newest block the wallet has scanned. Every block time is checked against a
   clock worked out from block height alone (the SDK's checkpoints and the block spacing of
@@ -796,10 +803,9 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   how long a message was.
 - **Hardening from the reviews:** one-time prekeys for a chat's first message; random prekey
   IDs; a memo header that shows less to a viewing key; unused invites that expire with their
-  keys and can be revoked; a sign when a contact resets a chat; a message sent again days
-  later tagged with the day it is sent; PIN rules that keep the three PINs apart; a panic
-  wipe that leaves the wallet folder looking the same, without the extra save; a notice when
-  the Secure Enclave seal can't be made.
+  keys and can be revoked; a sign when a contact resets a chat; PIN rules that keep the
+  three PINs apart; a panic wipe that leaves the wallet folder looking the same, without
+  the extra save; a notice when the Secure Enclave seal can't be made.
 - **Notes from other wallets:** show the text memos other wallets attach to the ZEC they send
   you, read-only and labelled "sender not verified", with no links.
 - **Contact requests:** start a chat with any Zignal user from their shielded address, with a

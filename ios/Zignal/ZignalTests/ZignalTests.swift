@@ -1185,6 +1185,64 @@ struct SendAgainTests {
         #expect(SendAgain.step(firstMemo: first, sent: [other], caughtUp: false) == .sendNew)
         #expect(SendAgain.step(firstMemo: first, sent: [], caughtUp: true) == .sendNew)
     }
+
+    @Test func onAnotherDayTheTextIsEncryptedAgain() {
+        var memo = Data(repeating: 0, count: 512)
+        memo.replaceSubrange(0..<5, with: [0xFF, 0x5A, 0x57, 0x02, 0x10]) // an ordinary message
+        let noon: UInt64 = 20_000 * 86_400 + 12 * 3_600
+        // The same UTC day, up to its last second: the saved memos go out again.
+        #expect(!SendAgain.needsNewMessage(firstMemo: memo, taggedAt: noon, now: noon + 60))
+        #expect(!SendAgain.needsNewMessage(firstMemo: memo, taggedAt: noon, now: noon + 12 * 3_600 - 1))
+        // The next day, from its first second, and any later day: a new message.
+        #expect(SendAgain.needsNewMessage(firstMemo: memo, taggedAt: noon, now: noon + 12 * 3_600))
+        #expect(SendAgain.needsNewMessage(firstMemo: memo, taggedAt: noon, now: noon + 20 * 86_400))
+        // Memos saved before the day was kept: not known, so a new message.
+        #expect(SendAgain.needsNewMessage(firstMemo: memo, taggedAt: nil, now: noon))
+        // A chat's first message carries no day and always goes out as it is.
+        memo[4] = 0x03
+        #expect(!SendAgain.needsNewMessage(firstMemo: memo, taggedAt: nil, now: noon))
+        #expect(!SendAgain.needsNewMessage(firstMemo: memo, taggedAt: noon, now: noon + 20 * 86_400))
+    }
+
+    /// Why `needsNewMessage` exists, shown with two real inboxes: memos mined two days after
+    /// they were made aren't read, and the same text encrypted again that day is.
+    @Test func aMessageSentAgainDaysLaterIsReadOnlyAsANewMessage() throws {
+        let now = unixNow()
+        let alice = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
+        let bob = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
+        let invite = try bob.createInvite(myAddress: Data("u1bob".utf8))
+        let start = try alice.startFromInvite(invite: invite, myAddress: Data("u1alice".utf8), firstText: "hi")
+        for memo in start.memos { _ = try bob.receive(memo: memo, now: now) }
+        let bobID = try bob.myId()
+
+        // Written, never mined.
+        let failed = try alice.sendText(peer: bobID, text: "see you at six", now: now)
+        // A later message does arrive.
+        let later = try alice.sendText(peer: bobID, text: "later", now: now)
+        var texts: [String] = []
+        for memo in later.memos {
+            if case .message(_, let text)? = try bob.receive(memo: memo, now: now) { texts.append(text) }
+        }
+        #expect(texts == ["later"])
+
+        // Two days on the saved memos are mined: not read.
+        let twoDaysOn = now + 2 * 86_400
+        for memo in failed.memos {
+            #expect(try bob.receive(memo: memo, now: twoDaysOn) == nil)
+        }
+        // The same text encrypted again that day is read, and the chat carries on both ways.
+        let again = try alice.sendText(peer: bobID, text: "see you at six", now: twoDaysOn)
+        for memo in again.memos {
+            if case .message(_, let text)? = try bob.receive(memo: memo, now: twoDaysOn) { texts.append(text) }
+        }
+        #expect(texts == ["later", "see you at six"])
+        let reply = try bob.sendText(peer: try alice.myId(), text: "ok", now: twoDaysOn)
+        var read: String?
+        for memo in reply.memos {
+            if case .message(_, let text)? = try alice.receive(memo: memo, now: twoDaysOn) { read = text }
+        }
+        #expect(read == "ok")
+    }
 }
 
 /// Why the app reads each message at its block time: the core finds a message's chat by a
@@ -1665,6 +1723,93 @@ struct FirstReplyTests {
         thread.append(ChatMessage.incoming("here", from: peer))
         #expect(!FirstReply.isWaiting(thread))
         #expect(!FirstReply.isWaiting([ChatMessage.incoming("first", from: peer)] + thread))
+    }
+}
+
+/// The line under each message: when, how many memos, and its status.
+struct MessageCaptionTests {
+    private func utc() throws -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        return calendar
+    }
+
+    @Test func todayShowsTheTimeAndOtherDaysTheDate() throws {
+        let calendar = try utc()
+        // December 10, 2026, 15:00 UTC.
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 15)))
+        func when(_ secondsAgo: TimeInterval) -> MessageCaption.When {
+            MessageCaption.when(now.addingTimeInterval(-secondsAgo), now: now, calendar: calendar)
+        }
+        #expect(when(3_600) == .time)
+        #expect(when(15 * 3_600) == .time)             // midnight, the day's first second
+        #expect(when(15 * 3_600 + 1) == .dayAndTime)   // yesterday's last second
+        #expect(when(30 * 86_400) == .dayAndTime)
+        #expect(when(400 * 86_400) == .dateAndTime)
+    }
+
+    @Test func everyMessageSaysHowManyMemosAndItsStatus() {
+        let peer = Data(repeating: 7, count: 32)
+        #expect(MessageCaption.memos(0) == nil)
+        #expect(MessageCaption.memos(1) == "1 memo")
+        #expect(MessageCaption.memos(3) == "3 memos")
+
+        var sent = ChatMessage.outgoing("hi", to: peer, memos: 2)
+        sent.status = .sending
+        #expect(MessageCaption.status(sent, network: true, waitingForReply: false) == "sending")
+        sent.status = .sent
+        #expect(MessageCaption.status(sent, network: true, waitingForReply: true) == "sent")
+        sent.status = .delivered
+        #expect(MessageCaption.status(sent, network: true, waitingForReply: true) == "sent, waiting for a first reply")
+        #expect(MessageCaption.status(sent, network: true, waitingForReply: false) == "delivered")
+        #expect(MessageCaption.text(sent, network: true, waitingForReply: false).hasSuffix(", 2 memos, delivered"))
+        sent.status = .failed
+        #expect(MessageCaption.status(sent, network: true, waitingForReply: false) == "not sent")
+        #expect(MessageCaption.whenAndMemos(sent).hasSuffix(", 2 memos"))
+        // The demo contact's messages never touch the network: no status on the ones going out.
+        #expect(MessageCaption.status(sent, network: false, waitingForReply: false) == nil)
+
+        let received = ChatMessage.incoming("hello", from: peer, memos: 3)
+        #expect(received.memoCount == 3)
+        #expect(MessageCaption.status(received, network: true, waitingForReply: false) == "received")
+        #expect(MessageCaption.text(received, network: true, waitingForReply: false).hasSuffix(", 3 memos, received"))
+        // A message received before the count was kept: no memo count, still a status.
+        let older = MessageCaption.text(ChatMessage.incoming("old", from: peer), network: true, waitingForReply: false)
+        #expect(older.hasSuffix(", received"))
+        #expect(!older.contains("memo"))
+    }
+
+    @Test func aMemoSaysHowManyPartsItsMessageHas() {
+        var memo = Data(repeating: 0, count: 512)
+        memo.replaceSubrange(0..<5, with: [0xFF, 0x5A, 0x57, 0x02, 0x10])
+        memo[14] = 3
+        #expect(ZkwMemo.parts(memo) == 3)
+        memo[14] = 15
+        #expect(ZkwMemo.parts(memo) == 15)
+        memo[14] = 0
+        #expect(ZkwMemo.parts(memo) == nil)
+        memo[14] = 16
+        #expect(ZkwMemo.parts(memo) == nil)
+        // Not a zkw envelope.
+        #expect(ZkwMemo.parts(Data(repeating: 3, count: 512)) == nil)
+        #expect(ZkwMemo.parts(Data()) == nil)
+    }
+
+    @Test func messagesSavedBeforeTheDayWasKeptStillOpen() throws {
+        var message = ChatMessage.outgoing("hi", to: Data(repeating: 7, count: 32), memos: 1)
+        let plain = try JSONEncoder().encode(message)
+        var object = try #require(JSONSerialization.jsonObject(with: plain) as? [String: Any])
+        #expect(object["taggedAt"] == nil)   // not written when there is none, as before
+        let older = try JSONDecoder().decode(ChatMessage.self, from: plain)
+        #expect(older.taggedAt == nil)
+        #expect(older.id == message.id)
+
+        message.taggedAt = 1_800_000_000
+        let kept = try JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(message))
+        #expect(kept.taggedAt == 1_800_000_000)
+        object["taggedAt"] = 1_800_000_000
+        let added = try JSONDecoder().decode(ChatMessage.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(added.taggedAt == 1_800_000_000)
     }
 }
 

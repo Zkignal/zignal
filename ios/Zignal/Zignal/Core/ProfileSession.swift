@@ -295,6 +295,7 @@ final class ProfileSession {
             var message = ChatMessage.outgoing(trimmed, to: peer, memos: out.memos.count)
             message.status = .sending
             message.pendingMemos = out.memos
+            message.taggedAt = now
             do {
                 try commitOutgoing(message) // saved before anything leaves the phone
             } catch {
@@ -307,10 +308,12 @@ final class ProfileSession {
         }
     }
 
-    /// Sends a failed message again with the same encrypted memos. If the wallet still holds
-    /// its transaction from an earlier try, that same transaction goes out again, so it is paid
-    /// for once. A copy that does reach the chain twice is dropped by the contact's replay
-    /// protection, so it never shows twice.
+    /// Sends a failed message again. If the wallet still holds its transaction from an earlier
+    /// try, that same transaction goes out again, so it is paid for once. Otherwise a new
+    /// transaction carries the saved memos, and a copy that does reach the chain twice is
+    /// dropped by the contact's replay protection, so it never shows twice. On another day than
+    /// the one the memos were made on, the text is encrypted again as a new message first: the
+    /// contact's phone wouldn't read the old memos any more (`SendAgain.needsNewMessage`).
     func retry(_ id: UUID) async {
         guard !isClosed, !retrying.contains(id), let message = messages.first(where: { $0.id == id }),
               message.status == .failed, let memos = message.pendingMemos,
@@ -363,8 +366,44 @@ final class ProfileSession {
             if !isClosed { persist() }
             return
         }
-        updateMessage(id) { $0.status = .sending }
-        await transmit(id, memos: memos, to: address)
+        // No copy of this message can be mined any more. On another day than the one its memos
+        // were made on, they are made again first (`SendAgain.needsNewMessage`). The day comes
+        // from the chain, as in `send`.
+        guard let now = await wallet.chainTime() else {
+            errorText = ZignalError.walletCatchingUp.errorDescription
+            return
+        }
+        guard !isClosed, let current = messages.first(where: { $0.id == id }), current.status == .failed,
+              let saved = current.pendingMemos, let first = saved.first else { return }
+        var outgoing = saved
+        if SendAgain.needsNewMessage(firstMemo: first, taggedAt: current.taggedAt, now: now) {
+            do {
+                let before = try inboxBefore()
+                let out = try inbox.sendText(peer: current.peer, text: current.text, now: now)
+                updateMessage(id) {
+                    $0.status = .sending
+                    $0.pendingMemos = out.memos
+                    $0.memoCount = out.memos.count
+                    $0.taggedAt = now
+                    $0.txid = nil
+                    $0.interrupted = nil
+                }
+                do {
+                    try save() // saved before anything leaves the phone, as in `send`
+                } catch {
+                    updateMessage(id) { $0 = current }
+                    rollBack(to: before)
+                    throw error
+                }
+                outgoing = out.memos
+            } catch {
+                report(error)
+                return
+            }
+        } else {
+            updateMessage(id) { $0.status = .sending }
+        }
+        await transmit(id, memos: outgoing, to: address)
     }
 
     /// Broadcasts a saved message and records the outcome.
@@ -506,7 +545,8 @@ final class ProfileSession {
                     for memo in item.memos {
                         if let event = try inbox.receive(memo: memo, now: item.time) {
                             handle(event, at: Date(timeIntervalSince1970: TimeInterval(item.time)),
-                                   invite: ZkwMemo.inviteID(opening: memo, among: item.memos))
+                                   invite: ZkwMemo.inviteID(opening: memo, among: item.memos),
+                                   memos: ZkwMemo.parts(memo) ?? 0)
                             read = true
                         }
                     }
@@ -750,7 +790,9 @@ final class ProfileSession {
             let reply = "Decrypted your message (\(count)): \u{201C}\(decrypted.text)\u{201D}"
             let out = try bot.sendText(peer: decrypted.peer, text: reply, now: now)
             for memo in out.memos {
-                if let event = try inbox.receive(memo: memo, now: now) { handle(event) }
+                if let event = try inbox.receive(memo: memo, now: now) {
+                    handle(event, memos: ZkwMemo.parts(memo) ?? 0)
+                }
             }
             try save()
         } catch {
@@ -762,7 +804,8 @@ final class ProfileSession {
 
     /// `date`: when the message was sent, as far as we know (its block time). `invite`: the ID
     /// of the invite the message answers, when it is a chat's first (`ZkwMemo.inviteID`).
-    private func handle(_ event: ZkwEvent, at date: Date = Date(), invite: Data? = nil) {
+    /// `memos`: how many memos the message came in (`ZkwMemo.parts`), 0 when not known.
+    private func handle(_ event: ZkwEvent, at date: Date = Date(), invite: Data? = nil, memos: Int = 0) {
         switch event {
         case .newSession(let peer, let text), .message(let peer, let text):
             // A chat opened from one of this profile's invites takes the name typed for that
@@ -775,7 +818,7 @@ final class ProfileSession {
             if contact(peer) == nil {
                 contacts.append(Contact(id: peer, name: given ?? "New contact", added: Date()))
             }
-            var message = ChatMessage.incoming(text, from: peer, date: date)
+            var message = ChatMessage.incoming(text, from: peer, date: date, memos: memos)
             // New until its chat has been on screen (see `chatOpened`).
             if openChat != peer { message.unread = true }
             messages.append(message)

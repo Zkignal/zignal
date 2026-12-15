@@ -308,10 +308,16 @@ private struct MessageBubble: View {
                         Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(message.text) }
                     }
                 if showsStatus && checking {
+                    Text(MessageCaption.whenAndMemos(message))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     Label(InterruptedSends.checkingText(takingLong: checkTakingLong), systemImage: "clock")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } else if showsStatus && message.outgoing && message.status == .failed {
+                    Text(MessageCaption.whenAndMemos(message))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     Button(action: retry) {
                         Label("Not sent. Tap to send again.", systemImage: "exclamationmark.circle")
                             .font(.caption2)
@@ -328,20 +334,9 @@ private struct MessageBubble: View {
         }
     }
 
+    /// When, how many memos, and the status (`MessageCaption`).
     private var caption: String {
-        let time = message.date.formatted(date: .omitted, time: .shortened)
-        guard message.outgoing else { return time }
-        let memos = message.memoCount == 1 ? "1 memo" : "\(message.memoCount) memos"
-        guard showsStatus else { return "\(time), \(memos)" }
-        switch message.status {
-        case .sending: return "\(time), \(memos), sending"
-        case .sent: return "\(time), \(memos), sent"
-        case .delivered:
-            // In a block, which is all "delivered" can mean. Say so while nothing has come back.
-            return waitingForReply ? "\(time), \(memos), sent, waiting for a first reply"
-                                   : "\(time), \(memos), delivered"
-        case .failed, .received: return "\(time), \(memos)"
-        }
+        MessageCaption.text(message, network: showsStatus, waitingForReply: waitingForReply)
     }
 }
 

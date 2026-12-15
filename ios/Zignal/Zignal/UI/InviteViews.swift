@@ -55,6 +55,9 @@ struct ShowInviteView: View {
                         .onChange(of: naming) { _, typing in
                             if !typing { saveName() }
                         }
+                        // Saved as it is typed too: the invite can be answered while this
+                        // screen is still open, and the chat then opens under the name on it.
+                        .onChange(of: inviteFor) { saveName() }
                     } else if let errorText {
                         Text(errorText).foregroundStyle(.red)
                     } else {

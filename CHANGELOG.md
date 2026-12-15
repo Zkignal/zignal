@@ -11,6 +11,38 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-15
+
+### Fixed
+- **"Tap to send again" on a later day writes the message again.** A message's memos carry
+  a tag made from the UTC day they were written on, and the contact's phone reads a message
+  only if it is mined the day before, on, or the day after that day. Sent again later than
+  that, the saved memos were paid for, shown as delivered here, and never read there (known
+  since the November reviews, and in the README's known limits until now). When no copy of
+  a message can be mined any more and the UTC day is no longer the one its memos were made
+  on, the text is now encrypted again as a new message with the new day's tag before it goes
+  out. The day comes from the chain's time, as for every message
+  (`SendAgain.needsNewMessage`, `ChatMessage.taggedAt`, `ProfileSession.retry`). On the same
+  day the saved memos go out again and the chat's keys don't move. A chat's first message
+  has no day in its tag and always goes out as it is. Nothing changes in the protocol, the
+  Rust core or what a memo looks like: the contact's phone sees a later message and keeps
+  the unused key of the first try, as it does for any message that never arrives. The
+  wallet still sends its own unexpired transaction again first, so a message is paid for
+  once. 2 new app tests and 1 new reference test, with two real inboxes: the saved memos
+  aren't read two days on, the text encrypted again is, and the chat carries on.
+
+### Changed
+- **Every message shows its date, how many memos it took and its status.** The line under a
+  message gives the time for today, the day and time for an earlier day and the full date
+  for an earlier year; the memo count, now for received messages too (read from the memo's
+  header; messages received before this change show none); and the status: sending, sent,
+  delivered, "sent, waiting for a first reply" or received. A message that wasn't sent, or
+  is being checked, shows its date and memo count above "Not sent. Tap to send again."
+  (`MessageCaption`, `ZkwMemo.parts`). 4 new tests (169 app tests).
+- **A name typed for an invite is saved as it is typed,** not only when the keyboard or the
+  screen closes: an invite can be answered while its screen is still open, and the chat
+  then opens under the name on screen.
+
 ## 2026-12-09
 
 ### Changed
@@ -24,22 +56,22 @@ the same commit.
   0.2.18 has been yanked. Checked: the lock file against librustzcash's, package by package;
   the pinned crates' files against the released crates; 163 app tests and 2 UI tests; and on
   an iPhone with Tor on: sending, receiving, syncing after a lock, and Tor switched off and
-  on again. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
+  on again. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`. (`aca4ec2`)
 
 ### Security
 - **arti 0.44 is not the current Tor.** It is Arti 2.5.0 (June 30, 2026), the newest
   librustzcash builds with. Arti 2.7.0, 2.8.0 and 2.9.0 fixed security issues since, one of
   them rated high by the Tor Project. Zignal gets those fixes when librustzcash moves. The
   README's Security notes ("Tor library version") say what they are and what they mean with
-  Tor on.
+  Tor on. (`aca4ec2`)
 - **RustSec advisories checked again (December 9, 2026).** New on the list: three in
   `serde_json` 1.0.151, published December 6; Zignal doesn't use the calls that parse JSON
-  from outside. `pin-project-lite` is off the list.
+  from outside. `pin-project-lite` is off the list. (`aca4ec2`)
 
 ### Documentation
 - Developer note 3 says our build is on arti 0.44 now, and has a new point on how far that
   is behind current Arti. README: "When Tor can't connect", "Tor library version", the
-  advisory list and the roadmap.
+  advisory list and the roadmap. (`aca4ec2`)
 
 ## 2026-12-05
 

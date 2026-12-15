@@ -95,7 +95,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
         case sent
         /// Mined: the message is on the chain and readable by the contact.
         case delivered
-        /// Not broadcast, or expired unmined. Can be sent again unchanged.
+        /// Not broadcast, or expired unmined. Can be sent again (`ProfileSession.retry`).
         case failed
         case received
     }
@@ -106,12 +106,14 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     let text: String
     let date: Date
     var status: Status
-    /// Number of 512-byte memos this message used on the wire (outgoing only).
+    /// Number of 512-byte memos this message used on the wire. 0 for a received message
+    /// whose count wasn't kept (files saved before it was).
     var memoCount: Int
     /// The transaction that carries this message, once broadcast (outgoing only).
     var txid: Data?
-    /// The encrypted memos, kept until the message is delivered so a failed send can be
-    /// retried without advancing the ratchet again (outgoing only).
+    /// The encrypted memos, kept until the message is delivered so a failed send can go out
+    /// again as it is, without advancing the ratchet again (outgoing only). On another day
+    /// they are made again (`taggedAt`).
     var pendingMemos: [Data]?
     /// True for a failed message whose send was cut short by a lock or a crash, so nobody knows
     /// whether its transaction went out. Nil once a send has a known outcome.
@@ -120,14 +122,21 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     /// chat wasn't open. Cleared when the chat is opened. Nil for every other message, and
     /// in files saved before this existed.
     var unread: Bool?
+    /// The chain's time, in seconds, that `pendingMemos` were made at. A message's memos carry
+    /// a tag made from that UTC day, and the contact's phone reads them only if they are mined
+    /// within a day of it, so sending again on another day encrypts the text again
+    /// (`SendAgain.needsNewMessage`). Nil for a chat's first message, for received messages and
+    /// in files saved before this existed.
+    var taggedAt: UInt64?
 
     static func outgoing(_ text: String, to peer: Data, memos: Int) -> ChatMessage {
         ChatMessage(id: UUID(), peer: peer, outgoing: true, text: text, date: Date(),
                     status: .sent, memoCount: memos)
     }
 
-    static func incoming(_ text: String, from peer: Data, date: Date = Date()) -> ChatMessage {
+    /// `memos`: how many memos the message came in, or 0 when that isn't known.
+    static func incoming(_ text: String, from peer: Data, date: Date = Date(), memos: Int = 0) -> ChatMessage {
         ChatMessage(id: UUID(), peer: peer, outgoing: false, text: text, date: date,
-                    status: .received, memoCount: 0)
+                    status: .received, memoCount: memos)
     }
 }

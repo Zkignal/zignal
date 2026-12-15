@@ -220,6 +220,19 @@ class SessionTests(unittest.TestCase):
         self.assertNotEqual(m1[4:12], m2[4:12])
         self.assertEqual(len(deliver(bob, [m1, m2], NOW + EPOCH_S)), 2)
 
+    def test_sent_again_days_later_only_a_new_message_is_read(self):
+        # What the app's "Tap to send again" rests on: memos carry the day they were made on.
+        alice, bob, _, _ = pair()
+        a2b = alice.sessions[bob.me.sig_pub.hex()]
+        b2a = bob.sessions[alice.me.sig_pub.hex()]
+        failed = a2b.send_text("see you at six", NOW)                    # written, never mined
+        self.assertEqual(deliver(bob, a2b.send_text("later", NOW))[0].data, b"later")
+        two_days_on = NOW + 2 * EPOCH_S
+        self.assertEqual(deliver(bob, failed, two_days_on), [])          # the saved memos: not read
+        again = a2b.send_text("see you at six", two_days_on)             # encrypted again that day
+        self.assertEqual(deliver(bob, again, two_days_on)[0].data, b"see you at six")
+        self.assertEqual(deliver(alice, b2a.send_text("ok", two_days_on), two_days_on)[0].data, b"ok")
+
     def test_forward_secrecy(self):
         alice, bob, _, _ = pair()
         a2b = alice.sessions[bob.me.sig_pub.hex()]

@@ -519,6 +519,28 @@ enum SendAgain: Equatable {
         return caughtUp ? .resend(copy.txid) : .wait
     }
 
+    /// Whether sending again must encrypt the text again as a new message, instead of sending
+    /// the saved memos once more. Asked only when no copy of the message can be mined any more
+    /// (`sendNew`).
+    ///
+    /// A message's memos carry a tag made from the UTC day they were written on, and the
+    /// contact's phone reads a message only when it is mined the day before, on, or the day
+    /// after that day (zkw-core, `Session::tags`). Saved memos sent again later than that are
+    /// paid for, shown as delivered here, and never read there. So on any other day than the
+    /// one they were made on, the text is encrypted again with today's tag: a transaction
+    /// lasts under an hour, so it is mined today or tomorrow. On the same day the saved memos
+    /// go out again, and the chat's keys don't move. A chat's first message has no day in its
+    /// tag and always goes out as it is.
+    /// `taggedAt`: `ChatMessage.taggedAt`; nil (not known) counts as another day. `now`: the
+    /// chain's time, in seconds.
+    static func needsNewMessage(firstMemo: Data, taggedAt: UInt64?, now: UInt64) -> Bool {
+        guard !ZkwMemo.opensChat(firstMemo) else { return false }
+        guard let taggedAt else { return true }
+        return taggedAt / secondsPerDay != now / secondsPerDay
+    }
+
+    private static let secondsPerDay: UInt64 = 86_400
+
     static let waitText = "Checking whether this message already went out. The wallet is still catching up with the network, so nothing was sent again. Try again once it says Up to date."
 }
 
@@ -532,6 +554,14 @@ enum ZkwMemo {
     /// The envelope is a chat's first message (type INIT).
     static func opensChat(_ memo: Data) -> Bool {
         isEnvelope(memo) && memo[memo.startIndex + 4] == 0x03
+    }
+
+    /// How many memos the message this envelope belongs to was split into (1 to 15), read
+    /// from its header (zkw-core, `envelope.rs`: byte 14). Nil for anything else.
+    static func parts(_ memo: Data) -> Int? {
+        guard isEnvelope(memo) else { return nil }
+        let total = Int(memo[memo.startIndex + 14])
+        return (1...15).contains(total) ? total : nil
     }
 
     /// The ID of the invite that a chat's first message answers, read from the message's own
@@ -556,6 +586,79 @@ enum ZkwMemo {
         }
         guard let first = found, Int(first[23]) << 8 | Int(first[24]) >= 16 else { return nil }
         return Data(first[25..<41])
+    }
+}
+
+/// The small line under each message: when, how many memos, and its status.
+enum MessageCaption {
+    /// How much of a message's date its caption shows.
+    enum When: Equatable {
+        /// Today: the time alone.
+        case time
+        /// Another day of this year: month, day and time.
+        case dayAndTime
+        /// Another year: the full date and the time.
+        case dateAndTime
+    }
+
+    static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> When {
+        if calendar.isDate(date, inSameDayAs: now) { return .time }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) { return .dayAndTime }
+        return .dateAndTime
+    }
+
+    static func dateText(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        switch when(date, now: now, calendar: calendar) {
+        case .time:
+            return date.formatted(date: .omitted, time: .shortened)
+        case .dayAndTime:
+            return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        case .dateAndTime:
+            return date.formatted(date: .abbreviated, time: .shortened)
+        }
+    }
+
+    /// "1 memo", "3 memos"; nil when the count isn't known (0).
+    static func memos(_ count: Int) -> String? {
+        if count < 1 { return nil }
+        return count == 1 ? "1 memo" : "\(count) memos"
+    }
+
+    /// The status in words. `network` is false for the demo contact, whose messages never touch
+    /// the network: the ones going out show no status. `waitingForReply`: nothing from the
+    /// contact has been read in this chat yet (`FirstReply`).
+    static func status(_ message: ChatMessage, network: Bool, waitingForReply: Bool) -> String? {
+        guard message.outgoing else { return "received" }
+        guard network else { return nil }
+        switch message.status {
+        case .sending:
+            return "sending"
+        case .sent:
+            return "sent"
+        case .delivered:
+            // In a block, which is all "delivered" can mean. Say so while nothing has come back.
+            return waitingForReply ? "sent, waiting for a first reply" : "delivered"
+        case .failed:
+            return "not sent"
+        case .received:
+            return nil
+        }
+    }
+
+    /// When and how many memos: "Dec 8, 1:44 PM, 2 memos".
+    static func whenAndMemos(_ message: ChatMessage, now: Date = Date(), calendar: Calendar = .current) -> String {
+        [dateText(message.date, now: now, calendar: calendar), memos(message.memoCount)]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+    }
+
+    /// The whole line: "Dec 8, 1:44 PM, 2 memos, delivered".
+    static func text(_ message: ChatMessage, network: Bool, waitingForReply: Bool, now: Date = Date(),
+                     calendar: Calendar = .current) -> String {
+        [whenAndMemos(message, now: now, calendar: calendar),
+         status(message, network: network, waitingForReply: waitingForReply)]
+            .compactMap { $0 }
+            .joined(separator: ", ")
     }
 }
 
