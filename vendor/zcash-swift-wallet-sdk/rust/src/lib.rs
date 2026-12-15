@@ -4648,6 +4648,8 @@ pub extern "C" fn zcashlc_set_custom_network(
         // Zignal fork: the FFI for custom networks has no NU7 height yet, so NU7 never
         // activates on one. Mainnet and testnet use the crates' own NU7 heights.
         nu7: None,
+        // Zignal fork: the same for NU8.
+        nu8: None,
     };
 
     match CUSTOM_PARAMS.write() {

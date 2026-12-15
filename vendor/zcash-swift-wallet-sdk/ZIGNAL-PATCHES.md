@@ -114,6 +114,37 @@ couldn't send or fetch with Tor on. `zcash_client_backend` 0.25.0 from crates.io
   issues; the README's Security notes ("Tor library version") say which. They need a newer
   librustzcash.
 
+## NU8: the librustzcash crates come from Zignal's public copy
+
+**Problem.** The NU8 network upgrade activates at mainnet block 3,685,000 (testnet 4,726,000),
+expected on December 17, 2026. librustzcash commit `9a3ffd33` knows no NU8: from that block on
+it computes the NU7 consensus branch ID, the SDK's server check (`ValidateServerAction`) stops
+syncing, and transactions would carry the wrong branch ID. Upstream added NU8 to its `main`
+branch only, which has moved on from `zcash_client_backend` 0.25; its maintenance branches for
+the versions used here have no NU8.
+
+**Change.**
+- `Cargo.toml` and `Cargo.lock`: the same 14 crates now come from commit
+  `3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f` of https://github.com/Zkignal/librustzcash (branch
+  `zignal/nu8-on-zcb-0.25.0`). That is commit `9a3ffd33` plus four commits: three backports
+  from upstream `main` and a notice file.
+  - `bf512ee5b`: the NU8 upgrade and its consensus branch ID, 0x42E13092. NU8 is treated like
+    NU7 wherever this revision branches on the upgrade. Lines of upstream's change that sit in
+    code this revision doesn't have were not taken, and one line was added by hand (the default
+    expiry for the NU8 branch in the transaction builder).
+  - `ec8192916`: the Testnet height. `e9a721412`: the Mainnet height.
+  - No crate version changes, and no other package in `Cargo.lock` changes.
+- `rust/src/lib.rs`: the custom-network parameters name NU8 (never active on one), as they do
+  NU7.
+- Not in it: version 7 transactions (the library builds version 6 and reads versions 5 and 6,
+  which ZIP 280 keeps valid after NU8) and the NU8 rule that refuses new Sapling deposits.
+  Zignal sends and receives on Orchard addresses only.
+- Checked: librustzcash's own tests for `zcash_protocol` (58) and `zcash_primitives` (67) with
+  the three changes; the 14 crates compiled with this library's features and lock file (523
+  units, no warnings); the library built for the iPhone and the Simulator; the app's tests;
+  and sending, receiving and syncing on an iPhone before the upgrade. It has not yet synced
+  past a live NU8 activation.
+
 ## Fix: `stop()` could be undone by the SDK itself
 
 **Problem.** If `SDKSynchronizer.stop()` lands while a sync is running, cancelling the running
@@ -282,3 +313,21 @@ Files: `Sources/ZcashLightClientKit/Utils/ZignalCrowdMeter.swift` (new),
 `Sources/ZcashLightClientKit/Block/Download/BlockDownloader.swift`,
 `Sources/ZcashLightClientKit/Block/Enhance/BlockEnhancer.swift` and this file. The changed
 spots are marked `Zignal patch`. Not on the `nu7` branch.
+
+## Change: the Ironwood data check runs again (after the Zecathon submission)
+
+**Problem.** Past the NU6.3 ("Ironwood") activation, compact-block scanning is what finds the
+wallet's shielded transactions, so the SDK refuses a server that serves no Ironwood data: it
+asks for the tree state at the server's tip and needs a non-empty Ironwood tree. Without the
+check, such a server lets the wallet sync and silently find nothing. The check ran only while
+the server's consensus branch ID was NU6.3's own, so it stopped when NU7 activated on
+November 6, 2026.
+
+**Change.** `ValidateServerAction` runs the check whenever the server's tip is at or past the
+NU6.3 activation height (mainnet 3,428,143, testnet 4,134,000; never on a custom network). The
+heights are written in the Swift file, because this build's
+`zcashlc_ironwood_activation_height` is a stub. Cost: one more small request (`GetTreeState`
+for the tip) at the start of each sync, over Tor when Tor is on.
+
+Files: `Sources/ZcashLightClientKit/Block/Actions/ValidateServerAction.swift` and this file.
+The changed spots are marked `Zignal patch`. Not on the `nu7` branch.

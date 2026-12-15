@@ -22,9 +22,19 @@ final class ValidateServerAction {
 }
 
 extension ValidateServerAction: Action {
-    /// The consensus branch ID of NU6.3 ("Ironwood"). When the chain is on this branch, the
-    /// connected server must serve Ironwood data — see the tree-state check in `run` below.
-    static let nu63ConsensusBranchID: ConsensusBranchID = 0x37a5_165b
+    // Zignal patch: the Ironwood data check in `run` below ran only while the chain was on
+    // NU6.3's own consensus branch (0x37a5165b), so it stopped at NU7. It now runs from the
+    // NU6.3 activation height on. The heights are librustzcash's; they are written here
+    // because this build's `zcashlc_ironwood_activation_height` is a stub.
+    /// The height from which the connected server must serve Ironwood data: the NU6.3
+    /// ("Ironwood") activation height. `nil` for a network without a fixed one.
+    static func ironwoodDataRequiredFrom(_ networkType: NetworkType) -> UInt64? {
+        switch networkType {
+        case .mainnet: return 3_428_143
+        case .testnet: return 4_134_000
+        case .regtest: return nil
+        }
+    }
 
     var removeBlocksCacheWhenFailed: Bool { false }
 
@@ -80,9 +90,10 @@ extension ValidateServerAction: Action {
             // the server's tip is the discriminating block-level signal: an Ironwood-capable server
             // always serves a non-empty `ironwoodTree` frontier once the pool exists.
             //
-            // A custom network reports a nonstandard branch id that can never equal the NU6.3 one, so
-            // this probe belongs with the other branch-id-derived checks it is gated behind.
-            if remoteBranchID == Self.nu63ConsensusBranchID {
+            // A custom network has no fixed NU6.3 height, so this probe stays inside the checks
+            // that custom networks skip.
+            // Zignal patch: was `remoteBranchID == Self.nu63ConsensusBranchID`.
+            if let requiredFrom = Self.ironwoodDataRequiredFrom(localNetwork.networkType), info.blockHeight >= requiredFrom {
                 var tipBlock = BlockID()
                 tipBlock.height = info.blockHeight
                 let treeState = try await service.getTreeState(tipBlock, mode: await sdkFlags.ifTor(.defaultTor))

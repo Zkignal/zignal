@@ -14,6 +14,13 @@ the same commit.
 ## 2026-12-15
 
 ### Fixed
+- **A light server without the current shielded pool's data is refused again.** Past NU6.3
+  the wallet finds its payments by scanning Ironwood data, and the SDK refuses a server that
+  serves none, because such a server would let the wallet sync and silently find nothing.
+  The check ran only while the chain was on NU6.3's own branch ID, so it had been off since
+  NU7 (November 6). It now runs from the NU6.3 activation height on
+  (`ValidateServerAction`). It costs one small request at the start of each sync, over Tor
+  when Tor is on.
 - **"Tap to send again" on a later day writes the message again.** A message's memos carry
   a tag made from the UTC day they were written on, and the contact's phone reads a message
   only if it is mined the day before, on, or the day after that day. Sent again later than
@@ -32,6 +39,22 @@ the same commit.
   aren't read two days on, the text encrypted again is, and the chat carries on.
 
 ### Changed
+- **Ready for the NU8 network upgrade.** NU8 activates at mainnet block 3,685,000 (expected
+  on December 17, 2026; on testnet since December 11). The wallet library at librustzcash
+  commit `9a3ffd33` knows no NU8: from that block on, the SDK's server check would stop
+  syncing and transactions would carry the wrong branch ID. Upstream added NU8 to
+  librustzcash's `main` branch only, so the 14 librustzcash crates now come from commit
+  `3ac18fdb` of Zignal's public copy, https://github.com/Zkignal/librustzcash (branch
+  `zignal/nu8-on-zcb-0.25.0`): commit `9a3ffd33` plus three backports from upstream (the
+  upgrade with branch ID 0x42E13092, the Testnet height and the Mainnet height) and a notice
+  file. In the SDK copy only `Cargo.toml`, `Cargo.lock` and one line of `rust/src/lib.rs`
+  change for this; no crate version and no other package changes. Not in it: version 7
+  transactions (the library builds version 6, which NU8 keeps valid) and the rule that
+  refuses new Sapling deposits. Checked: librustzcash's own tests for `zcash_protocol` (58)
+  and `zcash_primitives` (67), the 14 crates compiled with this library's features, the
+  library built for the iPhone and the Simulator, 169 app tests and 2 UI tests, and sending,
+  receiving and syncing on an iPhone before the upgrade. It has not yet synced past a live
+  NU8 activation. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
 - **Every message shows its date, how many memos it took and its status.** The line under a
   message gives the time for today, the day and time for an earlier day and the full date
   for an earlier year; the memo count, now for received messages too (read from the memo's

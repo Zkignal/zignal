@@ -27,6 +27,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 15 | **Ready for the NU8 network upgrade.** NU8 activates at Zcash mainnet block 3,685,000, expected on December 17, 2026. The wallet library now knows the upgrade, so Zignal keeps syncing and sending after that block; earlier versions stop syncing there until they are updated. A light server that serves no data for the current shielded pool is refused again, a check that had been off since NU7. |
 | Dec 15 | **"Tap to send again" on a later day writes the message again.** A message's memos carry the day they were written on, and a contact's phone reads them only within a day of it. Once no copy can be mined any more and the day has changed, the text is encrypted again with the new day's tag, so it is read. Every message now shows its date, memo count and status, and a name typed for an invite is saved as it is typed. |
 | Dec 3 | **Name a contact as the chat starts.** An optional Name field on the Add contact screen, and "Who is this invite for?" on the invite screen. Names stay on the phone and are never sent. (`1c75271`) |
 | Dec 3 | **"Tap to send again" can't pay twice after a long pause.** A sent message counts as expired only once the wallet has scanned past the block its transaction expires at. While a copy may still be mined, Send again sends nothing and says it is checking. Nothing runs in the background. (`1c75271`) |
@@ -143,6 +144,8 @@ scans the restored profile's new invite and is asked before the chat starts over
   go out in a row, only when that helps), sync status, and network settings (server list and
   a Tor switch).
 - **NU7 ready:** the wallet library is built from source on the NU7 releases of librustzcash.
+- **NU8 ready:** the library also knows the NU8 upgrade (mainnet block 3,685,000), from a
+  public copy of librustzcash with the upgrade added.
 - **Messaging core (Rust):** memo envelope, hybrid post-quantum handshake, Double Ratchet,
   inbox, replay protection, encrypted save and restore, three-PIN vault. Checked byte for byte
   against an independent Python reference.
@@ -200,7 +203,7 @@ that's on the roadmap.
 | `zkw-ffi/` | Swift bindings for `zkw-core` (UniFFI) and the iOS XCFramework build script |
 | `ios/Zignal/` | SwiftUI iOS app: `Core/` (storage, vault, sessions, wallet), `UI/` (screens), `Generated/` (bindings) |
 | `ios/Zignal/scripts/` | Downloads and hash-checks the Zcash Sapling parameters bundled into the app |
-| `vendor/zcash-swift-wallet-sdk/` | Zignal's fork of the Zcash Swift SDK 3.0.0 (MIT): two fixes in the Swift code (and five more changes since the Zecathon submission), and its Rust layer on the NU7 crates, built with `Scripts/build-ios-ffi.sh`. See `ZIGNAL-PATCHES.md` there |
+| `vendor/zcash-swift-wallet-sdk/` | Zignal's fork of the Zcash Swift SDK 3.0.0 (MIT): two fixes in the Swift code (and six more changes since the Zecathon submission), and its Rust layer on the NU7 crates with NU8 added, built with `Scripts/build-ios-ffi.sh`. See `ZIGNAL-PATCHES.md` there |
 | `docs/` | [Notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md): what building Zignal showed about the light-wallet stack |
 
 ## Protocol at a glance
@@ -270,6 +273,12 @@ that's on the roadmap.
   wallet follows the network upgrade at block 3,543,405. From NU7 it builds version 6
   transactions with a 120-block expiry, and addresses stay revision-0 `u1…` addresses. EIP-681
   parsing and the pool migration, which Zignal doesn't use, are left out.
+- **NU8:** the upgrade activates at block 3,685,000. Upstream added it to librustzcash's
+  `main` branch only, which has moved on from the versions this library builds with. So the
+  14 librustzcash crates now come from Zignal's public copy,
+  [Zkignal/librustzcash](https://github.com/Zkignal/librustzcash/tree/zignal/nu8-on-zcb-0.25.0):
+  the commit used until now plus three changes from upstream (the upgrade and its two
+  activation heights). Transactions stay version 6, which NU8 keeps valid.
 - **Patched SDK:** the app builds against Zignal's fork of the Zcash Swift SDK 3.0.0 in
   `vendor/`. Its Swift code fixes two bugs in the released SDK
   that kept a locked wallet working in the background until the app was closed: stopping a
@@ -278,12 +287,13 @@ that's on the roadmap.
   open and could recreate a deleted wallet database). With the fixes, a stopped wallet stays
   stopped. Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`; both are reported
   upstream in [zcash/zcash-swift-wallet-sdk#2012](https://github.com/zcash/zcash-swift-wallet-sdk/issues/2012).
-  Since the Zecathon submission, five more changes: the SDK's per-wallet record of its
+  Since the Zecathon submission, six more changes: the SDK's per-wallet record of its
   witness repair is kept in the wallet's own folder instead of the app's preferences, a
   server switch no longer restarts a wallet the app has stopped, the wallet never asks the
   server about its transparent addresses, a recent checkpoint (block 3,565,000, after NU7)
-  shortens restores from a recovery phrase, and the wallet can read the time of the newest
-  block it has scanned (the clock for messages and invites).
+  shortens restores from a recovery phrase, the wallet can read the time of the newest
+  block it has scanned (the clock for messages and invites), and a light server that serves
+  no data for the current shielded pool is refused again (that check had stopped at NU7).
 
 ## How the app protects data on the phone
 
@@ -779,6 +789,15 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
     `dev`. It is tagged `zecathon-nu7` and was tested on mainnet after activation.
   - The light server you use must run NU7-ready software (Zebra 7.0.0 or later), or syncing
     stops until it does.
+- **NU8:** NU8 activates on mainnet at block 3,685,000, expected on December 17, 2026.
+  - Zignal versions from before this change stop syncing at that block and can't send.
+    Updating fixes it, and nothing is lost.
+  - Not yet tested on a live network: the library's NU8 support was checked by compiling it
+    and with librustzcash's own tests, not by syncing past an NU8 activation.
+  - The library doesn't read version 7 transactions, NU8's new format. Zignal's own messages
+    and payments are version 6. What the wallet does with ZEC sent to it in a version 7
+    transaction hasn't been tested.
+  - The light server you use must run NU8-ready software, or syncing stops until it does.
 - **NU7.1 (20-second blocks):** a community poll on December 1, 2026 backed it (ZIP 223); it
   has no activation height yet. Before it activates, Zignal needs a Zcash library that knows
   the upgrade (or sending stops working) and the height clock's new block spacing (or block
@@ -844,7 +863,7 @@ libraries:
 - **Zcash Swift SDK** ([ZcashLightClientKit](https://github.com/zcash/zcash-swift-wallet-sdk),
   MIT, Znewco, Inc. (Zcash Open Development Lab), maintained in the `zcash` GitHub
   organization): wallet sync, keys, addresses and transactions. Release 3.0.0 is
-  included in `vendor/` under its own MIT license, with Zignal's two fixes (and five more
+  included in `vendor/` under its own MIT license, with Zignal's two fixes (and six more
   changes since the Zecathon submission) and, on `dev` and `nu7`, its Rust layer rebuilt on
   the NU7 crates, all
   listed in `ZIGNAL-PATCHES.md`. It includes

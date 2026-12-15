@@ -152,20 +152,23 @@ lto = true
 # Cargo.lock is listed, so one copy of each is built. equihash comes out as 0.3.0
 # instead of the later 0.3.1 release: zcash_primitives only re-exports it and nothing
 # in this library calls it. The pins go when zcash_client_backend 0.26 is released.
-equihash = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-f4jumble = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_encoding = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_pool_migration = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
-zip321 = { git = "https://github.com/zcash/librustzcash", rev = "9a3ffd33a8cd05be03d3fddceeeb571cb3208b61" }
+# NU8: the crates now come from Zignal's public copy of librustzcash, where that commit
+# carries three changes from upstream `main` (the NU8 upgrade, its Testnet height and its
+# Mainnet height, block 3,685,000) and a notice file. See ZIGNAL-PATCHES.md.
+equihash = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+f4jumble = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+pczt = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_address = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_client_backend = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_client_sqlite = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_encoding = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_keys = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_pool_migration = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_primitives = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_proofs = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_protocol = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zcash_transparent = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+zip321 = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
 
 # Reinstate together with the voting dependencies above:
 # zcash_voting = { git = "https://github.com/valargroup/zcash_voting.git", rev = "e53e74487d31ad0f5713580fb2f0222b53ae9db8" }
