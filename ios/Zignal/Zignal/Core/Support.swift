@@ -26,6 +26,16 @@ enum ZignalError: LocalizedError {
     case inviteAlreadyUsed
     case existingContact
     case invalidAddress
+    /// An invite made by a version before build 8.
+    case olderInvite
+    /// An invite that runs out within the hour, or has run out.
+    case inviteExpired
+    /// An old chat replaced by a newer one with the same person (`ProfileSession.linkChat`).
+    case chatReplaced
+    /// The contact deleted the chat and said so.
+    case chatEnded
+    /// "Delete and inform contact": the chat is gone from this phone, but the notice didn't go out.
+    case closeNotSent
 
     var errorDescription: String? {
         switch self {
@@ -50,6 +60,11 @@ enum ZignalError: LocalizedError {
         case .inviteAlreadyUsed: "You've already used this invite. An invite works only once: ask your contact for a new one if you need to start over."
         case .existingContact: "You already have a chat with this contact."
         case .invalidAddress: "This contact's address isn't a valid shielded Zcash address with an Orchard receiver, so nothing was sent."
+        case .olderInvite: "This invite was made by an older version of Zignal. Ask your contact to update and send you a new invite."
+        case .inviteExpired: "This invite has run out. Invites work for 7 days: ask your contact for a new one."
+        case .chatReplaced: "This chat continues in a newer one with the same person. Send from there."
+        case .chatEnded: "Your contact ended this chat. To talk again, one of you scans a new invite from the other."
+        case .closeNotSent: "The chat was deleted from this phone, but the message telling your contact didn't go out. They aren't told, and nothing more from them will be read."
         }
     }
 }

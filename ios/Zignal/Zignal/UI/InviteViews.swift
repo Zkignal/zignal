@@ -63,7 +63,7 @@ struct ShowInviteView: View {
                     } else {
                         ProgressView("Creating invite")
                     }
-                    Text("Works once: the first person to use it becomes your contact. It holds a new address used only for that contact, and your public keys. Showing it in person is safest; after your first messages, compare safety numbers to mark the contact verified.")
+                    Text("Works once, for 7 days: the first person to use it becomes your contact. It holds a new address used only for that contact, and your public keys. Showing it in person is safest; after your first messages, compare safety numbers to mark the contact verified.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -172,7 +172,7 @@ struct AcceptInviteView: View {
                                 Text("The name is only stored on this phone, encrypted. It's never sent.")
                             }
                             Text(session.wallet?.canTransact == true
-                                 ? "Your first message starts the encrypted chat. It goes out as one shielded transaction; the network fee is about 0.00025 ZEC."
+                                 ? "Your first message starts the encrypted chat. It goes out as one shielded transaction; the network fee is about 0.0003 ZEC."
                                  : "Send becomes available once the wallet has started.")
                         }
                     }
@@ -247,6 +247,9 @@ struct AcceptInviteView: View {
                 replacing = name
             case .ownInvite:
                 errorText = ZignalError.ownInvite.errorDescription
+                return
+            case .olderVersion:
+                errorText = ZignalError.olderInvite.errorDescription
                 return
             case .alreadyUsed:
                 errorText = ZignalError.inviteAlreadyUsed.errorDescription

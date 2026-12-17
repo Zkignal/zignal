@@ -498,17 +498,23 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 
+/**
+ * One profile's chats: those made before build 8, which keep the protocol they were made with,
+ * and build 8's. A contact id is 32 bytes in an old chat and 67 in a build 8 chat.
+ */
 public protocol ZkwInboxProtocol : AnyObject {
     
     /**
-     * Accept a Request event. Returns the BUNDLE memos to send back.
+     * Whether this chat can be sent in. Check before offering the text box.
      */
-    func acceptRequest(helloId: Data, myAddress: Data) throws  -> Outgoing
+    func chatStatus(peer: Data) throws  -> ZkwChatStatus
     
     /**
-     * After a Bundle event: start the conversation.
+     * "Delete and tell them": returns one memo to send (one message fee) that tells the contact
+     * the chat has ended, and erases the chat like `remove_contact`. The chat is gone from here
+     * whether or not the memo is sent. Fails for a chat the contact already ended.
      */
-    func completeHello(invite: Data, firstText: String) throws  -> Outgoing
+    func closeChat(peer: Data, now: UInt64) throws  -> Outgoing
     
     /**
      * The per-contact Zcash address we send to for this contact.
@@ -516,14 +522,21 @@ public protocol ZkwInboxProtocol : AnyObject {
     func contactAddress(peer: Data) throws  -> Data
     
     /**
-     * Contact ids we have an active session with.
+     * Contact ids we hold a chat with, old chats first.
      */
     func contacts() throws  -> [Data]
     
     /**
-     * Bytes to show as a QR code / link. `my_address`: a fresh per-contact Unified Address.
+     * Bytes to show as a QR code / link: always a build 8 invite, good for 7 days from `now`
+     * (unix seconds). `my_address`: a fresh per-contact Unified Address.
      */
-    func createInvite(myAddress: Data) throws  -> Data
+    func createInvite(myAddress: Data, now: UInt64) throws  -> Data
+    
+    /**
+     * Erases what is past its time: ended invites, an unused second chat, old skipped keys.
+     * Call after each sync with the time of the newest block scanned. Save state afterwards.
+     */
+    func expire(now: UInt64) throws 
     
     /**
      * Encrypted snapshot of all chat state. Save after every send/receive.
@@ -531,9 +544,26 @@ public protocol ZkwInboxProtocol : AnyObject {
     func exportSealed(stateKey: Data) throws  -> Data
     
     /**
-     * Our public identity (Ed25519 key, 32 bytes). Used as the contact id on the other side.
+     * Whether this chat was made before build 8.
+     */
+    func isOldChat(peer: Data) throws  -> Bool
+    
+    /**
+     * The user says this old chat and this build 8 chat are with the same person. From then on
+     * the old chat is not sent in. It cannot be undone; deleting the old chat removes the mark.
+     */
+    func linkChats(oldPeer: Data, newPeer: Data) throws 
+    
+    /**
+     * Our public identity in build 8 chats (P-521 key, 67 bytes). It is the contact id the other
+     * side knows us by, and the inviter id in the invites we make.
      */
     func myId() throws  -> Data
+    
+    /**
+     * Our public identity in chats made before build 8 (Ed25519 key, 32 bytes).
+     */
+    func myOldId() throws  -> Data
     
     /**
      * Feed every received 512-byte memo here. Returns an event, or None for
@@ -541,36 +571,42 @@ public protocol ZkwInboxProtocol : AnyObject {
      */
     func receive(memo: Data, now: UInt64) throws  -> ZkwEvent?
     
-    func requests() throws  -> [ZkwRequest]
+    /**
+     * "Delete": erases every key and record held for this chat. Sends nothing; later messages
+     * from the contact are dropped unread. False if there is no such contact. Save state after.
+     */
+    func removeContact(peer: Data) throws  -> Bool
     
     /**
-     * Call on app launch; rotates prekeys weekly. Save state afterwards if it returns true.
+     * Call on app launch. Old chats only: keeps the keys that invites made before build 8
+     * depend on in order, until the last of those invites has run out. Save state afterwards
+     * if it returns true.
      */
     func rotatePrekeysIfDue(now: UInt64) throws  -> Bool
     
     /**
-     * 60-digit safety number for verifying a contact in person.
+     * 60-digit safety number for verifying a contact in person. In a build 8 chat it covers the
+     * whole first exchange of that chat, so it is new with every new chat.
      */
     func safetyNumber(peer: Data) throws  -> String
     
     /**
-     * Cold contact: we only know their address.
+     * Fails for a chat that is replaced or ended (see `chat_status`); nothing is changed then.
      */
-    func sendHello(theirAddress: Data, myAddress: Data) throws  -> Outgoing
-    
-    func sendReaction(peer: Data, reaction: String, now: UInt64) throws  -> Outgoing
-    
-    func sendReceipt(peer: Data, data: Data, now: UInt64) throws  -> Outgoing
-    
     func sendText(peer: Data, text: String, now: UInt64) throws  -> Outgoing
     
     /**
-     * We scanned someone's invite. Returns the INIT memos to send.
+     * We scanned someone's invite. Returns the first message's memos to send. An invite made
+     * before build 8 is refused (see `invite_info`), and so is one that ends within the hour.
      */
-    func startFromInvite(invite: Data, myAddress: Data, firstText: String) throws  -> Outgoing
+    func startFromInvite(invite: Data, myAddress: Data, firstText: String, now: UInt64) throws  -> Outgoing
     
 }
 
+/**
+ * One profile's chats: those made before build 8, which keep the protocol they were made with,
+ * and build 8's. A contact id is 32 bytes in an old chat and 67 in a build 8 chat.
+ */
 open class ZkwInbox:
     ZkwInboxProtocol {
     fileprivate let pointer: UnsafeMutableRawPointer!
@@ -633,6 +669,8 @@ public convenience init(seed: Data, now: UInt64)throws  {
     
     /**
      * Restore from `export_sealed` output. Fails on wrong key, tampering, or a different identity.
+     * Reads state saved by builds 1 to 7 as well: its chats carry on, and the next
+     * `export_sealed` writes the newer form, which those builds refuse to open.
      */
 public static func restore(identitySeed: Data, stateKey: Data, sealedState: Data)throws  -> ZkwInbox {
     return try  FfiConverterTypeZkwInbox.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
@@ -647,25 +685,26 @@ public static func restore(identitySeed: Data, stateKey: Data, sealedState: Data
 
     
     /**
-     * Accept a Request event. Returns the BUNDLE memos to send back.
+     * Whether this chat can be sent in. Check before offering the text box.
      */
-open func acceptRequest(helloId: Data, myAddress: Data)throws  -> Outgoing {
-    return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
-    uniffi_zkw_ffi_fn_method_zkwinbox_accept_request(self.uniffiClonePointer(),
-        FfiConverterData.lower(helloId),
-        FfiConverterData.lower(myAddress),$0
+open func chatStatus(peer: Data)throws  -> ZkwChatStatus {
+    return try  FfiConverterTypeZkwChatStatus.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_method_zkwinbox_chat_status(self.uniffiClonePointer(),
+        FfiConverterData.lower(peer),$0
     )
 })
 }
     
     /**
-     * After a Bundle event: start the conversation.
+     * "Delete and tell them": returns one memo to send (one message fee) that tells the contact
+     * the chat has ended, and erases the chat like `remove_contact`. The chat is gone from here
+     * whether or not the memo is sent. Fails for a chat the contact already ended.
      */
-open func completeHello(invite: Data, firstText: String)throws  -> Outgoing {
+open func closeChat(peer: Data, now: UInt64)throws  -> Outgoing {
     return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
-    uniffi_zkw_ffi_fn_method_zkwinbox_complete_hello(self.uniffiClonePointer(),
-        FfiConverterData.lower(invite),
-        FfiConverterString.lower(firstText),$0
+    uniffi_zkw_ffi_fn_method_zkwinbox_close_chat(self.uniffiClonePointer(),
+        FfiConverterData.lower(peer),
+        FfiConverterUInt64.lower(now),$0
     )
 })
 }
@@ -682,7 +721,7 @@ open func contactAddress(peer: Data)throws  -> Data {
 }
     
     /**
-     * Contact ids we have an active session with.
+     * Contact ids we hold a chat with, old chats first.
      */
 open func contacts()throws  -> [Data] {
     return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
@@ -692,14 +731,27 @@ open func contacts()throws  -> [Data] {
 }
     
     /**
-     * Bytes to show as a QR code / link. `my_address`: a fresh per-contact Unified Address.
+     * Bytes to show as a QR code / link: always a build 8 invite, good for 7 days from `now`
+     * (unix seconds). `my_address`: a fresh per-contact Unified Address.
      */
-open func createInvite(myAddress: Data)throws  -> Data {
+open func createInvite(myAddress: Data, now: UInt64)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
     uniffi_zkw_ffi_fn_method_zkwinbox_create_invite(self.uniffiClonePointer(),
-        FfiConverterData.lower(myAddress),$0
+        FfiConverterData.lower(myAddress),
+        FfiConverterUInt64.lower(now),$0
     )
 })
+}
+    
+    /**
+     * Erases what is past its time: ended invites, an unused second chat, old skipped keys.
+     * Call after each sync with the time of the newest block scanned. Save state afterwards.
+     */
+open func expire(now: UInt64)throws  {try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_method_zkwinbox_expire(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(now),$0
+    )
+}
 }
     
     /**
@@ -714,11 +766,45 @@ open func exportSealed(stateKey: Data)throws  -> Data {
 }
     
     /**
-     * Our public identity (Ed25519 key, 32 bytes). Used as the contact id on the other side.
+     * Whether this chat was made before build 8.
+     */
+open func isOldChat(peer: Data)throws  -> Bool {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_method_zkwinbox_is_old_chat(self.uniffiClonePointer(),
+        FfiConverterData.lower(peer),$0
+    )
+})
+}
+    
+    /**
+     * The user says this old chat and this build 8 chat are with the same person. From then on
+     * the old chat is not sent in. It cannot be undone; deleting the old chat removes the mark.
+     */
+open func linkChats(oldPeer: Data, newPeer: Data)throws  {try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_method_zkwinbox_link_chats(self.uniffiClonePointer(),
+        FfiConverterData.lower(oldPeer),
+        FfiConverterData.lower(newPeer),$0
+    )
+}
+}
+    
+    /**
+     * Our public identity in build 8 chats (P-521 key, 67 bytes). It is the contact id the other
+     * side knows us by, and the inviter id in the invites we make.
      */
 open func myId()throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
     uniffi_zkw_ffi_fn_method_zkwinbox_my_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Our public identity in chats made before build 8 (Ed25519 key, 32 bytes).
+     */
+open func myOldId()throws  -> Data {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_method_zkwinbox_my_old_id(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -736,15 +822,22 @@ open func receive(memo: Data, now: UInt64)throws  -> ZkwEvent? {
 })
 }
     
-open func requests()throws  -> [ZkwRequest] {
-    return try  FfiConverterSequenceTypeZkwRequest.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
-    uniffi_zkw_ffi_fn_method_zkwinbox_requests(self.uniffiClonePointer(),$0
+    /**
+     * "Delete": erases every key and record held for this chat. Sends nothing; later messages
+     * from the contact are dropped unread. False if there is no such contact. Save state after.
+     */
+open func removeContact(peer: Data)throws  -> Bool {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_method_zkwinbox_remove_contact(self.uniffiClonePointer(),
+        FfiConverterData.lower(peer),$0
     )
 })
 }
     
     /**
-     * Call on app launch; rotates prekeys weekly. Save state afterwards if it returns true.
+     * Call on app launch. Old chats only: keeps the keys that invites made before build 8
+     * depend on in order, until the last of those invites has run out. Save state afterwards
+     * if it returns true.
      */
 open func rotatePrekeysIfDue(now: UInt64)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
@@ -755,7 +848,8 @@ open func rotatePrekeysIfDue(now: UInt64)throws  -> Bool {
 }
     
     /**
-     * 60-digit safety number for verifying a contact in person.
+     * 60-digit safety number for verifying a contact in person. In a build 8 chat it covers the
+     * whole first exchange of that chat, so it is new with every new chat.
      */
 open func safetyNumber(peer: Data)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
@@ -766,37 +860,8 @@ open func safetyNumber(peer: Data)throws  -> String {
 }
     
     /**
-     * Cold contact: we only know their address.
+     * Fails for a chat that is replaced or ended (see `chat_status`); nothing is changed then.
      */
-open func sendHello(theirAddress: Data, myAddress: Data)throws  -> Outgoing {
-    return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
-    uniffi_zkw_ffi_fn_method_zkwinbox_send_hello(self.uniffiClonePointer(),
-        FfiConverterData.lower(theirAddress),
-        FfiConverterData.lower(myAddress),$0
-    )
-})
-}
-    
-open func sendReaction(peer: Data, reaction: String, now: UInt64)throws  -> Outgoing {
-    return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
-    uniffi_zkw_ffi_fn_method_zkwinbox_send_reaction(self.uniffiClonePointer(),
-        FfiConverterData.lower(peer),
-        FfiConverterString.lower(reaction),
-        FfiConverterUInt64.lower(now),$0
-    )
-})
-}
-    
-open func sendReceipt(peer: Data, data: Data, now: UInt64)throws  -> Outgoing {
-    return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
-    uniffi_zkw_ffi_fn_method_zkwinbox_send_receipt(self.uniffiClonePointer(),
-        FfiConverterData.lower(peer),
-        FfiConverterData.lower(data),
-        FfiConverterUInt64.lower(now),$0
-    )
-})
-}
-    
 open func sendText(peer: Data, text: String, now: UInt64)throws  -> Outgoing {
     return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
     uniffi_zkw_ffi_fn_method_zkwinbox_send_text(self.uniffiClonePointer(),
@@ -808,14 +873,16 @@ open func sendText(peer: Data, text: String, now: UInt64)throws  -> Outgoing {
 }
     
     /**
-     * We scanned someone's invite. Returns the INIT memos to send.
+     * We scanned someone's invite. Returns the first message's memos to send. An invite made
+     * before build 8 is refused (see `invite_info`), and so is one that ends within the hour.
      */
-open func startFromInvite(invite: Data, myAddress: Data, firstText: String)throws  -> Outgoing {
+open func startFromInvite(invite: Data, myAddress: Data, firstText: String, now: UInt64)throws  -> Outgoing {
     return try  FfiConverterTypeOutgoing.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
     uniffi_zkw_ffi_fn_method_zkwinbox_start_from_invite(self.uniffiClonePointer(),
         FfiConverterData.lower(invite),
         FfiConverterData.lower(myAddress),
-        FfiConverterString.lower(firstText),$0
+        FfiConverterString.lower(firstText),
+        FfiConverterUInt64.lower(now),$0
     )
 })
 }
@@ -1104,42 +1171,80 @@ public func FfiConverterTypeVaultUnlock_lower(_ value: VaultUnlock) -> RustBuffe
 
 
 /**
- * A pending contact request (someone sent us a HELLO). Shown in the Requests inbox.
+ * What an invite says. Reading it makes no key and changes nothing.
  */
-public struct ZkwRequest {
-    public var helloId: Data
-    public var peer: Data
+public struct ZkwInviteInfo {
+    /**
+     * Made by a version before build 8: it cannot start a chat. The person who made it has to
+     * update and make a new one.
+     */
+    public var olderVersion: Bool
+    /**
+     * The inviter's contact id.
+     */
+    public var inviter: Data
+    /**
+     * Where the first message goes.
+     */
     public var address: Data
+    public var inviteId: Data
+    /**
+     * Unix seconds after which the invite no longer works (none for an older invite).
+     */
+    public var expiry: UInt64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(helloId: Data, peer: Data, address: Data) {
-        self.helloId = helloId
-        self.peer = peer
+    public init(
+        /**
+         * Made by a version before build 8: it cannot start a chat. The person who made it has to
+         * update and make a new one.
+         */olderVersion: Bool, 
+        /**
+         * The inviter's contact id.
+         */inviter: Data, 
+        /**
+         * Where the first message goes.
+         */address: Data, inviteId: Data, 
+        /**
+         * Unix seconds after which the invite no longer works (none for an older invite).
+         */expiry: UInt64?) {
+        self.olderVersion = olderVersion
+        self.inviter = inviter
         self.address = address
+        self.inviteId = inviteId
+        self.expiry = expiry
     }
 }
 
 
 
-extension ZkwRequest: Equatable, Hashable {
-    public static func ==(lhs: ZkwRequest, rhs: ZkwRequest) -> Bool {
-        if lhs.helloId != rhs.helloId {
+extension ZkwInviteInfo: Equatable, Hashable {
+    public static func ==(lhs: ZkwInviteInfo, rhs: ZkwInviteInfo) -> Bool {
+        if lhs.olderVersion != rhs.olderVersion {
             return false
         }
-        if lhs.peer != rhs.peer {
+        if lhs.inviter != rhs.inviter {
             return false
         }
         if lhs.address != rhs.address {
+            return false
+        }
+        if lhs.inviteId != rhs.inviteId {
+            return false
+        }
+        if lhs.expiry != rhs.expiry {
             return false
         }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(helloId)
-        hasher.combine(peer)
+        hasher.combine(olderVersion)
+        hasher.combine(inviter)
         hasher.combine(address)
+        hasher.combine(inviteId)
+        hasher.combine(expiry)
     }
 }
 
@@ -1147,20 +1252,24 @@ extension ZkwRequest: Equatable, Hashable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeZkwRequest: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ZkwRequest {
+public struct FfiConverterTypeZkwInviteInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ZkwInviteInfo {
         return
-            try ZkwRequest(
-                helloId: FfiConverterData.read(from: &buf), 
-                peer: FfiConverterData.read(from: &buf), 
-                address: FfiConverterData.read(from: &buf)
+            try ZkwInviteInfo(
+                olderVersion: FfiConverterBool.read(from: &buf), 
+                inviter: FfiConverterData.read(from: &buf), 
+                address: FfiConverterData.read(from: &buf), 
+                inviteId: FfiConverterData.read(from: &buf), 
+                expiry: FfiConverterOptionUInt64.read(from: &buf)
         )
     }
 
-    public static func write(_ value: ZkwRequest, into buf: inout [UInt8]) {
-        FfiConverterData.write(value.helloId, into: &buf)
-        FfiConverterData.write(value.peer, into: &buf)
+    public static func write(_ value: ZkwInviteInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.olderVersion, into: &buf)
+        FfiConverterData.write(value.inviter, into: &buf)
         FfiConverterData.write(value.address, into: &buf)
+        FfiConverterData.write(value.inviteId, into: &buf)
+        FfiConverterOptionUInt64.write(value.expiry, into: &buf)
     }
 }
 
@@ -1168,16 +1277,100 @@ public struct FfiConverterTypeZkwRequest: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeZkwRequest_lift(_ buf: RustBuffer) throws -> ZkwRequest {
-    return try FfiConverterTypeZkwRequest.lift(buf)
+public func FfiConverterTypeZkwInviteInfo_lift(_ buf: RustBuffer) throws -> ZkwInviteInfo {
+    return try FfiConverterTypeZkwInviteInfo.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeZkwRequest_lower(_ value: ZkwRequest) -> RustBuffer {
-    return FfiConverterTypeZkwRequest.lower(value)
+public func FfiConverterTypeZkwInviteInfo_lower(_ value: ZkwInviteInfo) -> RustBuffer {
+    return FfiConverterTypeZkwInviteInfo.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Whether a chat can be sent in.
+ */
+
+public enum ZkwChatStatus {
+    
+    case `open`
+    /**
+     * An old chat the user replaced by a newer chat with the same person (`by`: that chat's
+     * contact id). It can be read, and what arrives in it is shown; nothing is sent in it.
+     */
+    case replaced(by: Data
+    )
+    /**
+     * The contact deleted the chat and said so. A new invite starts a new one.
+     */
+    case endedByContact
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeZkwChatStatus: FfiConverterRustBuffer {
+    typealias SwiftType = ZkwChatStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ZkwChatStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .`open`
+        
+        case 2: return .replaced(by: try FfiConverterData.read(from: &buf)
+        )
+        
+        case 3: return .endedByContact
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ZkwChatStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .`open`:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .replaced(by):
+            writeInt(&buf, Int32(2))
+            FfiConverterData.write(by, into: &buf)
+            
+        
+        case .endedByContact:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeZkwChatStatus_lift(_ buf: RustBuffer) throws -> ZkwChatStatus {
+    return try FfiConverterTypeZkwChatStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeZkwChatStatus_lower(_ value: ZkwChatStatus) -> RustBuffer {
+    return FfiConverterTypeZkwChatStatus.lower(value)
+}
+
+
+
+extension ZkwChatStatus: Equatable, Hashable {}
+
+
 
 
 public enum ZkwError {
@@ -1389,6 +1582,30 @@ extension ZkwEvent: Equatable, Hashable {}
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
     typealias SwiftType = Data?
 
@@ -1458,30 +1675,15 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
         return seq
     }
 }
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeZkwRequest: FfiConverterRustBuffer {
-    typealias SwiftType = [ZkwRequest]
-
-    public static func write(_ value: [ZkwRequest], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeZkwRequest.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ZkwRequest] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [ZkwRequest]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeZkwRequest.read(from: &buf))
-        }
-        return seq
-    }
+/**
+ * Reads an invite. Fails on anything that is not a whole, well-formed invite.
+ */
+public func inviteInfo(invite: Data)throws  -> ZkwInviteInfo {
+    return try  FfiConverterTypeZkwInviteInfo.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
+    uniffi_zkw_ffi_fn_func_invite_info(
+        FfiConverterData.lower(invite),$0
+    )
+})
 }
 public func profileKeys(profileSecret: Data)throws  -> ProfileKeys {
     return try  FfiConverterTypeProfileKeys.lift(try rustCallWithError(FfiConverterTypeZkwError.lift) {
@@ -1569,6 +1771,9 @@ private var initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_zkw_ffi_checksum_func_invite_info() != 43671) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_zkw_ffi_checksum_func_profile_keys() != 27102) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1590,58 +1795,61 @@ private var initializationResult: InitializationResult = {
     if (uniffi_zkw_ffi_checksum_func_wallet_seed() != 19861) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_accept_request() != 4070) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_chat_status() != 45051) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_complete_hello() != 629) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_close_chat() != 59665) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_zkw_ffi_checksum_method_zkwinbox_contact_address() != 12005) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_contacts() != 40817) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_contacts() != 33886) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_create_invite() != 15676) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_create_invite() != 4628) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_expire() != 55942) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_zkw_ffi_checksum_method_zkwinbox_export_sealed() != 36964) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_my_id() != 37914) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_is_old_chat() != 40812) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_link_chats() != 50422) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_my_id() != 65121) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_my_old_id() != 19768) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_zkw_ffi_checksum_method_zkwinbox_receive() != 61540) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_requests() != 45788) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_remove_contact() != 17326) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_rotate_prekeys_if_due() != 61144) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_rotate_prekeys_if_due() != 23987) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_safety_number() != 48735) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_safety_number() != 46428) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_send_hello() != 49743) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_send_text() != 35057) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_send_reaction() != 1990) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_send_receipt() != 32000) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_send_text() != 21948) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_zkw_ffi_checksum_method_zkwinbox_start_from_invite() != 28738) {
+    if (uniffi_zkw_ffi_checksum_method_zkwinbox_start_from_invite() != 24228) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_zkw_ffi_checksum_constructor_zkwinbox_new() != 47154) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_zkw_ffi_checksum_constructor_zkwinbox_restore() != 242) {
+    if (uniffi_zkw_ffi_checksum_constructor_zkwinbox_restore() != 57484) {
         return InitializationResult.apiChecksumMismatch
     }
 

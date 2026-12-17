@@ -255,8 +255,14 @@ enum Base64URL {
 }
 
 /// The text form of a zkw invite, shown as a QR code or shared as text: "zignal:" + base64url.
+///
+/// Two kinds are read. Build 8 and later make "ZWI2" invites (protocol v0.4: the inviter's key
+/// is a 67-byte P-521 key). "ZWI1" invites come from builds 1 to 7 (v0.3, 32-byte key): they
+/// are recognised so the screen can say why they can't be used, and are never accepted.
 enum InviteCode {
     static let prefix = "zignal:"
+    private static let current = Data("ZWI2".utf8)
+    private static let older = Data("ZWI1".utf8)
 
     static func encode(_ invite: Data) -> String {
         prefix + Base64URL.encode(invite)
@@ -266,10 +272,22 @@ enum InviteCode {
     static func decode(_ text: String) -> Data? {
         var body = text.filter { !$0.isWhitespace }
         if body.lowercased().hasPrefix(prefix) { body.removeFirst(prefix.count) }
-        guard let bytes = Base64URL.decode(body), bytes.count > 6, bytes.prefix(4) == Data("ZWI1".utf8) else {
+        guard let bytes = Base64URL.decode(body), bytes.count > 6,
+              bytes.prefix(4) == current || bytes.prefix(4) == older else {
             return nil
         }
         return bytes
+    }
+
+    /// True for an invite made by a version before build 8. It can't start a chat any more: the
+    /// person who made it has to update Zignal and make a new one.
+    static func isOlderVersion(_ invite: Data) -> Bool {
+        invite.prefix(4) == older
+    }
+
+    /// Length of the inviter's identity key in this kind of invite.
+    private static func keyLength(_ invite: Data) -> Int {
+        isOlderVersion(invite) ? 32 : 67
     }
 
     /// The address the invite asks to be paid at, as text. Nil if it runs past the end.
@@ -281,15 +299,16 @@ enum InviteCode {
         return String(bytes: bytes[6..<6 + length], encoding: .utf8)
     }
 
-    /// The inviter's identity key (32 bytes), read from the invite layout in zkw-core
-    /// (magic, address length, address, then the bundle, which starts with that key).
+    /// The inviter's identity key, read from the invite layout in zkw-core (magic, address
+    /// length, address, then that key): 67 bytes in a build 8 invite, 32 in an older one.
     static func inviterID(_ invite: Data) -> Data? {
         let bytes = [UInt8](invite)
         guard bytes.count > 6 else { return nil }
         let addressLength = Int(bytes[4]) << 8 | Int(bytes[5])
         let start = 6 + addressLength
-        guard bytes.count >= start + 32 else { return nil }
-        return Data(bytes[start..<start + 32])
+        let length = keyLength(invite)
+        guard bytes.count >= start + length else { return nil }
+        return Data(bytes[start..<start + length])
     }
 
     /// Recognizes an invite seen before without keeping the invite itself: SHA-256 of its bytes.
@@ -298,13 +317,13 @@ enum InviteCode {
     }
 
     /// The invite's ID: its last 16 bytes in zkw-core's layout (magic, address length, address,
-    /// bundle, ID). The first message of the chat it starts carries the same ID
+    /// keys, ID). The first message of the chat it starts carries the same ID
     /// (`ZkwMemo.inviteID`). Nil if the invite is too short to hold the inviter's key and an ID.
     static func inviteID(_ invite: Data) -> Data? {
         let bytes = [UInt8](invite)
         guard bytes.count > 6 else { return nil }
         let addressLength = Int(bytes[4]) << 8 | Int(bytes[5])
-        guard bytes.count >= 6 + addressLength + 32 + 16 else { return nil }
+        guard bytes.count >= 6 + addressLength + keyLength(invite) + 16 else { return nil }
         return Data(bytes[(bytes.count - 16)...])
     }
 }
@@ -545,10 +564,13 @@ enum SendAgain: Equatable {
 }
 
 /// zkw envelopes as they look in a memo. Their header can be read without any key.
+/// Both protocols share the header's layout and differ in its version byte.
 enum ZkwMemo {
-    /// The memo starts like a zkw envelope of protocol v0.3: 0xFF, "ZW", version 2.
+    /// The memo starts like a zkw envelope: 0xFF, "ZW", then version 2 (protocol v0.3, chats
+    /// made before build 8) or 3 (v0.4, build 8).
     static func isEnvelope(_ memo: Data) -> Bool {
-        memo.count == 512 && memo.starts(with: [0xFF, 0x5A, 0x57, 0x02])
+        memo.count == 512 && memo.starts(with: [0xFF, 0x5A, 0x57])
+            && (memo[memo.startIndex + 3] == 0x02 || memo[memo.startIndex + 3] == 0x03)
     }
 
     /// The envelope is a chat's first message (type INIT).

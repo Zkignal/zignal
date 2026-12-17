@@ -60,7 +60,8 @@ struct ChatListView: View {
                     ForEach(session.contactsByRecent) { contact in
                         NavigationLink(value: contact.id) {
                             ChatRow(contact: contact, last: session.lastMessage(with: contact.id),
-                                    unread: session.unreadCount(with: contact.id))
+                                    unread: session.unreadCount(with: contact.id),
+                                    status: session.chatStatus(contact.id))
                         }
                     }
                 }
@@ -121,6 +122,16 @@ private struct ChatRow: View {
     let last: ChatMessage?
     /// Received messages that haven't been on screen yet.
     let unread: Int
+    let status: ZkwChatStatus
+
+    /// Said under the name of a chat that can't be sent in any more.
+    private var statusText: String? {
+        switch status {
+        case .open: nil
+        case .replaced: "Continues in a newer chat"
+        case .endedByContact: "Ended by contact"
+        }
+    }
 
     private var unreadLabel: String {
         unread == 1 ? "1 new message" : "\(unread) new messages"
@@ -139,7 +150,7 @@ private struct ChatRow: View {
                 if contact.verified {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundStyle(.tint)
-                        .accessibilityLabel("Verified")
+                        .accessibilityLabel("Verified in person")
                 }
                 Spacer()
                 if let last {
@@ -152,6 +163,11 @@ private struct ChatRow: View {
                 .font(.subheadline)
                 .foregroundStyle(unread > 0 ? Color.primary : Color.secondary)
                 .lineLimit(1)
+            if let statusText {
+                Text(statusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 2)
     }
@@ -160,8 +176,10 @@ private struct ChatRow: View {
 struct ConversationView: View {
     let session: ProfileSession
     let peer: Data
+    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var showInfo = false
+    @State private var confirmDelete = false
 
     var body: some View {
         let thread = session.messages(with: peer)
@@ -190,18 +208,52 @@ struct ConversationView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) {
+            if session.chatStatus(peer) == .open { composer } else { closedBar }
+        }
         .navigationTitle(session.contact(peer)?.name ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Contact info", systemImage: "info.circle") { showInfo = true }
         }
         .sheet(isPresented: $showInfo) {
-            ContactInfoView(session: session, peer: peer)
+            // A deleted chat leaves the screen with its Contact info.
+            ContactInfoView(session: session, peer: peer) { dismiss() }
+        }
+        .confirmationDialog("Delete this chat?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                Task { if await session.deleteChat(peer, inform: false) { dismiss() } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its messages and keys are erased from this phone. Nothing is sent.")
         }
         // Messages count as seen while this chat is on screen (see `ProfileSession.chatOpened`).
         .onAppear { session.chatOpened(peer) }
         .onDisappear { session.chatClosed(peer) }
+    }
+
+    /// In place of the text box, for a chat that can't be sent in any more.
+    private var closedBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch session.chatStatus(peer) {
+            case .replaced(let newer):
+                Text("This chat continues in a newer one with the same person, made after the encryption update. Messages that still arrive here are shown.")
+                if session.contact(newer) != nil {
+                    NavigationLink("Open the newer chat", value: newer)
+                }
+            case .endedByContact:
+                Text("\(session.contact(peer)?.name ?? "Your contact") ended this chat. To talk again, one of you scans a new invite from the other.")
+            case .open:
+                EmptyView()
+            }
+            Button("Delete this chat", systemImage: "trash", role: .destructive) { confirmDelete = true }
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     private var composer: some View {
@@ -245,7 +297,7 @@ struct ConversationView: View {
     private static let smallestFee: Int64 = 10_000
 
     private var canSend: Bool {
-        guard session.contact(peer) != nil, !tooLong,
+        guard session.contact(peer) != nil, session.chatStatus(peer) == .open, !tooLong,
               !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return isDemo || walletHint == nil
     }
@@ -343,8 +395,17 @@ private struct MessageBubble: View {
 struct ContactInfoView: View {
     let session: ProfileSession
     let peer: Data
+    /// Called once the chat has been deleted, after this sheet closes.
+    var onDeleted: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var confirmDelete = false
+    @State private var linkTo: Contact?
+    @State private var deleting = false
+
+    private var contact: Contact? { session.contact(peer) }
+    private var isDemo: Bool { contact?.isDemo == true }
+    private var status: ZkwChatStatus { session.chatStatus(peer) }
 
     var body: some View {
         NavigationStack {
@@ -361,11 +422,22 @@ struct ContactInfoView: View {
                     if let number = session.safetyNumber(for: peer) {
                         SafetyNumberGrid(number: number)
                     }
-                    Toggle("Verified", isOn: verified)
+                    Toggle("Verified in person", isOn: verified)
                 } header: {
                     Text("Safety number")
                 } footer: {
-                    Text("Compare these 60 digits with your contact in person or on a call. If they match, nobody is intercepting your chat, and you can mark the contact as verified.")
+                    Text(session.isOldChat(peer)
+                         ? "Compare these 60 digits with your contact in person or on a call. If they match, nobody is intercepting your chat, and you can mark it verified in person."
+                         : "Compare these 60 digits with your contact in person. If they match, nobody is intercepting this chat, and you can mark it verified in person. Each chat has its own number: a new chat with the same person needs checking again.")
+                }
+                encryptionSection
+                Section {
+                    Button("Delete chat", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                        .disabled(deleting)
+                } footer: {
+                    Text(isDemo || status == .endedByContact
+                         ? "Erases this chat's messages and keys from this phone."
+                         : "Erases this chat's messages and keys from this phone. You can also tell your contact's phone that the chat has ended: that is one message, with its network fee.")
                 }
             }
             .navigationTitle("Contact")
@@ -379,6 +451,70 @@ struct ContactInfoView: View {
                 }
             }
             .onAppear { name = session.contact(peer)?.name ?? "" }
+            .confirmationDialog("Delete this chat?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { delete(inform: false) }
+                if !isDemo && status == .open {
+                    Button("Delete and inform contact", role: .destructive) { delete(inform: true) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(isDemo || status != .open
+                     ? "Its messages and keys are erased from this phone. Nothing is sent."
+                     : "Delete: erased from this phone, nothing is sent, and what your contact sends later isn't read.\nDelete and inform contact: one last message tells their phone the chat has ended.")
+            }
+            .confirmationDialog("Same person as \(linkTo?.name ?? "this chat")?", isPresented: Binding(
+                get: { linkTo != nil }, set: { if !$0 { linkTo = nil } }
+            ), titleVisibility: .visible) {
+                Button("Link the chats") {
+                    if let old = linkTo { session.linkChat(old: old.id, to: peer) }
+                    linkTo = nil
+                    name = session.contact(peer)?.name ?? name
+                }
+                Button("Cancel", role: .cancel) { linkTo = nil }
+            } message: {
+                Text("Only if this new chat is with the person from that older chat. The older chat becomes read-only and this one takes its name. Verify this chat's safety number again: it has its own.")
+            }
+        }
+    }
+
+    /// Which encryption this chat uses, and linking a new chat to the same person's old one.
+    @ViewBuilder private var encryptionSection: some View {
+        if isDemo {
+            EmptyView()
+        } else if session.isOldChat(peer) {
+            Section {
+                Label("Made before the encryption update", systemImage: "clock.arrow.circlepath")
+            } footer: {
+                Text("It still works. For the stronger encryption (P-521 with ML-KEM-1024), start a new chat with a new invite, then link it to this one from the new chat's Contact info.")
+            }
+        } else if let old = session.oldChat(linkedTo: peer) {
+            Section {
+                Label("Continues the chat with \(old.name) from before the update", systemImage: "link")
+            }
+        } else if !session.linkableOldChats.isEmpty {
+            Section {
+                Menu {
+                    ForEach(session.linkableOldChats) { old in
+                        Button(old.name) { linkTo = old }
+                    }
+                } label: {
+                    Label("Same person as an older chat…", systemImage: "link")
+                }
+            } footer: {
+                Text("If this new chat is with someone you already talked to before the update, link it to that chat. The older chat then becomes read-only.")
+            }
+        }
+    }
+
+    private func delete(inform: Bool) {
+        deleting = true
+        Task {
+            let gone = await session.deleteChat(peer, inform: inform)
+            deleting = false
+            if gone {
+                dismiss()
+                onDeleted()
+            }
         }
     }
 

@@ -88,6 +88,12 @@ final class ProfileSession {
     @ObservationIgnored private var refreshAgain = false
     /// Messages being sent again right now, so a second tap can't send them twice.
     @ObservationIgnored private var retrying: Set<UUID> = []
+    /// Chats that can't be sent in any more, as the inbox records them (`chatStatus`). Open
+    /// chats aren't listed. Read again after anything that can change them.
+    private(set) var chatStatuses: [Data: ZkwChatStatus] = [:]
+    /// The hour of the chain's time at which the inbox last erased what is past its time
+    /// (`refreshFromWallet`), so that runs once an hour, not on every pass.
+    @ObservationIgnored private var lastExpireHour: UInt64?
     /// The wallet seed, kept only while the wallet waits for `setWalletStart`.
     @ObservationIgnored private var deferredSeed: Data?
 
@@ -110,6 +116,7 @@ final class ProfileSession {
         wipeCleanPasses = loaded.data.wipeCleanPasses
         acceptedInvites = loaded.data.acceptedInvites ?? []
         inviteNames = loaded.data.inviteNames ?? []
+        chatStatuses = Self.statuses(of: loaded.inbox, contacts: loaded.data.contacts)
     }
 
     /// Records one pass of finishing a silent wipe (see `ProfileData.wipeCleanPasses`). A
@@ -217,6 +224,164 @@ final class ProfileSession {
         try? inbox.safetyNumber(peer: peer)
     }
 
+    // MARK: - Chats made before build 8, and chats that ended
+
+    /// Whether this chat can still be sent in (see `ZkwChatStatus`).
+    func chatStatus(_ peer: Data) -> ZkwChatStatus {
+        chatStatuses[peer] ?? .open
+    }
+
+    /// A chat made before build 8 (protocol v0.3). It keeps working; new chats are build 8.
+    /// The two kinds have different identity keys: 32 bytes here, 67 in build 8.
+    func isOldChat(_ peer: Data) -> Bool {
+        peer.count == 32
+    }
+
+    /// Old chats that a build 8 chat can be linked to: open, and not the demo contact.
+    var linkableOldChats: [Contact] {
+        contacts.filter { !$0.isDemo && isOldChat($0.id) && chatStatus($0.id) == .open }
+    }
+
+    /// The old chat that the user linked to this build 8 chat, if any.
+    func oldChat(linkedTo peer: Data) -> Contact? {
+        contacts.first { contact in
+            if case .replaced(let by) = chatStatus(contact.id) { return by == peer }
+            return false
+        }
+    }
+
+    /// Why nothing can be sent in this chat, or nil when it can.
+    private func sendRefusal(_ peer: Data) -> ZignalError? {
+        switch chatStatus(peer) {
+        case .open: nil
+        case .replaced: .chatReplaced
+        case .endedByContact: .chatEnded
+        }
+    }
+
+    private static func statuses(of inbox: ZkwInbox, contacts: [Contact]) -> [Data: ZkwChatStatus] {
+        var found: [Data: ZkwChatStatus] = [:]
+        for contact in contacts {
+            if let status = try? inbox.chatStatus(peer: contact.id), status != .open { found[contact.id] = status }
+        }
+        return found
+    }
+
+    /// Reads the chats' statuses from the inbox again. Set only when they changed: setting an
+    /// observed property, even to the same value, redraws its views.
+    private func refreshStatuses() {
+        let now = Self.statuses(of: inbox, contacts: contacts)
+        if now != chatStatuses { chatStatuses = now }
+    }
+
+    /// The user says an old chat (`old`, from before build 8) and a build 8 chat (`new`) are
+    /// with the same person. Nothing in the keys can show that, so it is their call. The old
+    /// chat is read-only from then on: what arrives in it is still shown, nothing is sent in it.
+    /// The build 8 chat takes the old chat's name. Its "verified" mark doesn't carry over: it has
+    /// a safety number of its own. It can't be undone; deleting the old chat removes the link.
+    func linkChat(old: Data, to new: Data) {
+        guard !isClosed, isOldChat(old), !isOldChat(new),
+              let name = contact(old)?.name, let i = contacts.firstIndex(where: { $0.id == new }) else { return }
+        do {
+            let before = try inboxBefore()
+            try inbox.linkChats(oldPeer: old, newPeer: new)
+            let previous = contacts[i]
+            contacts[i].name = name
+            do {
+                try save()
+            } catch {
+                contacts[i] = previous
+                rollBack(to: before)
+                throw error
+            }
+            refreshStatuses()
+        } catch {
+            report(error)
+        }
+    }
+
+    /// Deletes a chat: its keys, its messages and the contact, from this phone.
+    ///
+    /// - "Delete" (`inform` false) sends nothing: the contact isn't told, and what they send
+    ///   later is dropped unread.
+    /// - "Delete and inform contact" (`inform` true) first sends one message (one network fee)
+    ///   that tells the contact's phone the chat has ended; it then shows the chat as ended and
+    ///   lets them only delete it. The chat is gone from this phone whether or not that message
+    ///   gets out; if it doesn't, the user is told (`closeNotSent`).
+    ///
+    /// Returns true once the chat is gone. Nothing changes when it returns false.
+    func deleteChat(_ peer: Data, inform: Bool) async -> Bool {
+        guard !isClosed, let contact = contact(peer) else { return false }
+        if contact.isDemo || !inform {
+            // The demo contact's own inbox goes with it, before the save, so it isn't kept.
+            let keptDemo = demo
+            if contact.isDemo { demo = nil }
+            do {
+                let before = try inboxBefore()
+                _ = try inbox.removeContact(peer: peer)
+                try forget(peer, rollingBackTo: before)
+                return true
+            } catch {
+                demo = keptDemo
+                report(error)
+                return false
+            }
+        }
+        guard chatStatus(peer) != .endedByContact else {
+            errorText = ZignalError.chatEnded.errorDescription
+            return false
+        }
+        guard let wallet, wallet.canTransact else {
+            errorText = ZignalError.walletNotReady.errorDescription
+            return false
+        }
+        // The notice's day comes from the chain, as a message's does (`send`).
+        guard let now = await wallet.chainTime() else {
+            errorText = ZignalError.walletCatchingUp.errorDescription
+            return false
+        }
+        guard !isClosed, self.contact(peer) != nil else { return false }
+        guard let theirs = try? inbox.contactAddress(peer: peer),
+              case let address = String(decoding: theirs, as: UTF8.self), ContactAddress.isValid(address) else {
+            errorText = ZignalError.invalidAddress.errorDescription
+            return false
+        }
+        let memos: [Data]
+        do {
+            let before = try inboxBefore()
+            memos = try inbox.closeChat(peer: peer, now: now).memos
+            try forget(peer, rollingBackTo: before) // saved before anything leaves the phone
+        } catch {
+            report(error)
+            return false
+        }
+        do {
+            _ = try await wallet.send(memos: memos, to: address)
+        } catch {
+            errorText = ZignalError.closeNotSent.errorDescription
+        }
+        return true
+    }
+
+    /// Takes a chat the inbox has just erased off this phone (the contact and its messages) and
+    /// saves. If saving fails, everything goes back as it was, the inbox too, and the error is
+    /// thrown.
+    private func forget(_ peer: Data, rollingBackTo before: Data) throws {
+        let (keptContacts, keptMessages) = (contacts, messages)
+        contacts.removeAll { $0.id == peer }
+        messages.removeAll { $0.peer == peer }
+        do {
+            try save()
+        } catch {
+            contacts = keptContacts
+            messages = keptMessages
+            rollBack(to: before)
+            throw error
+        }
+        if openChat == peer { openChat = nil }
+        refreshStatuses()
+    }
+
     /// True when `other` are this profile's keys. Used to check a PIN before showing the
     /// recovery phrase, without saying which profile a different PIN belongs to.
     func belongs(to other: ProfileKeyset) -> Bool {
@@ -249,6 +414,10 @@ final class ProfileSession {
     func send(_ text: String, to peer: Data) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isClosed, !trimmed.isEmpty, let contact = contact(peer) else { return }
+        if let refusal = sendRefusal(peer) {
+            errorText = refusal.errorDescription
+            return
+        }
         guard trimmed.utf8.count <= Self.maxTextBytes else {
             errorText = ZignalError.messageTooLong.errorDescription
             return
@@ -318,6 +487,10 @@ final class ProfileSession {
         guard !isClosed, !retrying.contains(id), let message = messages.first(where: { $0.id == id }),
               message.status == .failed, let memos = message.pendingMemos,
               let address = try? inbox.contactAddress(peer: message.peer) else { return }
+        if let refusal = sendRefusal(message.peer) {
+            errorText = refusal.errorDescription
+            return
+        }
         guard let wallet, wallet.canTransact else {
             errorText = ZignalError.walletNotReady.errorDescription
             return
@@ -532,6 +705,14 @@ final class ProfileSession {
                 if let agreedNow, try inbox.rotatePrekeysIfDue(now: agreedNow) { changed = true }
                 // A name typed for an invite that is too old to be answered goes too.
                 if let agreedNow, InviteNames.dropExpired(&inviteNames, now: agreedNow) { changed = true }
+                // Build 8 invites past their 7 days, a second chat with a contact left unused for
+                // 7 days, and keys kept for messages that never came are erased, once an hour.
+                // Like rotation, only on a chain time that matches its block's height.
+                if let agreedNow, lastExpireHour != agreedNow / 3_600 {
+                    try inbox.expire(now: agreedNow)
+                    lastExpireHour = agreedNow / 3_600
+                    changed = true
+                }
                 // A chat's first message before anything else, so a second message sent right
                 // after it is readable in the same pass, whatever order the wallet lists them in.
                 let order = IncomingReading.order(incoming.map { $0.memos })
@@ -565,6 +746,7 @@ final class ProfileSession {
                 if await reconcileInterruptedSends() { changed = true }
                 guard !isClosed else { return }
                 if changed { try save() }
+                refreshStatuses()
             } catch {
                 report(error)
                 return
@@ -631,7 +813,8 @@ final class ProfileSession {
         _ = try inbox.rotatePrekeysIfDue(now: agreed)
         let address = try await wallet.newAddress()
         guard !isClosed else { throw CancellationError() }
-        let invite = try inbox.createInvite(myAddress: Data(address.utf8))
+        // Good for 7 days of the chain's time (zkw-core v0.4).
+        let invite = try inbox.createInvite(myAddress: Data(address.utf8), now: agreed)
         try save() // the inbox must remember this invite to answer it later
         // So the invite can be given a name while it is on screen (`nameInvite`).
         if let id = InviteCode.inviteID(invite) { invitesMade[id] = agreed }
@@ -654,6 +837,8 @@ final class ProfileSession {
     enum InviteCheck: Equatable {
         case new
         case ownInvite
+        /// Made by a version before build 8: it can't start a chat any more.
+        case olderVersion
         /// This profile accepted the same invite before. The inviter's phone always refuses an
         /// invite used twice, and accepting it again would replace the chat it started with one
         /// the contact never gets: neither side could read the other any more.
@@ -664,9 +849,14 @@ final class ProfileSession {
 
     func checkInvite(_ invite: Data) throws -> InviteCheck {
         guard let inviter = InviteCode.inviterID(invite) else { throw ZignalError.invalidInvite }
-        if inviter == (try inbox.myId()) { return .ownInvite }
+        let mine = try inbox.myId(), mineBefore = try inbox.myOldId()
+        if inviter == mine || inviter == mineBefore { return .ownInvite }
+        if InviteCode.isOlderVersion(invite) { return .olderVersion }
         if acceptedInvites.contains(InviteCode.fingerprint(invite)) { return .alreadyUsed }
-        if let existing = contact(inviter), !existing.isDemo { return .existingContact(name: existing.name) }
+        // A contact who ended the chat is starting a new one: nothing is left to start over.
+        if let existing = contact(inviter), !existing.isDemo, chatStatus(inviter) != .endedByContact {
+            return .existingContact(name: existing.name)
+        }
         return .new
     }
 
@@ -693,14 +883,25 @@ final class ProfileSession {
             try requireUsable(invite, replacing: replacing)
             guard text.utf8.count <= Self.maxTextBytes else { throw ZignalError.messageTooLong }
             let address = try await wallet.newAddress()
+            // An invite works for 7 days of the chain's time, and is no longer used in its last
+            // hour (zkw-core v0.4): the first message must reach the inviter in time.
+            guard let now = await wallet.chainTime() else { throw ZignalError.walletCatchingUp }
             guard !isClosed else { return nil }
-            try requireUsable(invite, replacing: replacing) // again: the wait above let other work run
+            try requireUsable(invite, replacing: replacing) // again: the waits above let other work run
+            guard let expiry = (try? inviteInfo(invite: invite))?.expiry, now &+ 3_600 <= expiry else {
+                throw ZignalError.inviteExpired
+            }
             let before = try inboxBefore()
-            let out = try inbox.startFromInvite(invite: invite, myAddress: Data(address.utf8), firstText: text)
+            let out = try inbox.startFromInvite(invite: invite, myAddress: Data(address.utf8), firstText: text,
+                                                now: now)
             let isNew = contact(inviter) == nil
+            let previousContacts = contacts
             if isNew {
                 contacts.append(Contact(id: inviter, name: ContactName.clean(name) ?? "New contact",
                                         added: Date()))
+            } else if let i = contacts.firstIndex(where: { $0.id == inviter }) {
+                // A new chat has a new safety number: compare it again before marking it.
+                contacts[i].verified = false
             }
             // Saved with the first message, before anything leaves the phone.
             let fingerprint = InviteCode.fingerprint(invite)
@@ -715,11 +916,12 @@ final class ProfileSession {
             do {
                 try commitOutgoing(message)
             } catch {
-                if isNew { contacts.removeAll { $0.id == inviter } }
+                contacts = previousContacts
                 acceptedInvites = rememberedBefore
                 rollBack(to: before)
                 throw error
             }
+            refreshStatuses() // a chat the contact had ended is open again
             await transmit(message.id, memos: out.memos, to: out.toAddress)
             return inviter
         } catch {
@@ -732,6 +934,7 @@ final class ProfileSession {
         switch try checkInvite(invite) {
         case .new: return
         case .ownInvite: throw ZignalError.ownInvite
+        case .olderVersion: throw ZignalError.olderInvite
         case .alreadyUsed: throw ZignalError.inviteAlreadyUsed
         case .existingContact: guard replacing else { throw ZignalError.existingContact }
         }
@@ -747,13 +950,13 @@ final class ProfileSession {
         do {
             let now = unixNow()
             let bot = try ZkwInbox(seed: keys.subkeyBytes(KeyLabel.demoIdentity), now: now)
-            let invite = try bot.createInvite(myAddress: Data("demo:contact".utf8))
+            let invite = try bot.createInvite(myAddress: Data("demo:contact".utf8), now: now)
             let first = "Hi! Testing Zignal."
             let botId = try bot.myId()
             // As in `send`: if the save fails, the inbox goes back too (`rollBack(to:)`).
             let before = try inboxBefore()
             let out = try inbox.startFromInvite(invite: invite, myAddress: Data("demo:me".utf8),
-                                                firstText: first)
+                                                firstText: first, now: now)
             contacts.append(Contact(id: botId, name: "Demo contact", isDemo: true, added: Date()))
             demo = bot
             do {
@@ -817,13 +1020,20 @@ final class ProfileSession {
             }
             if contact(peer) == nil {
                 contacts.append(Contact(id: peer, name: given ?? "New contact", added: Date()))
+            } else if case .newSession = event, let i = contacts.firstIndex(where: { $0.id == peer }) {
+                // A new chat with a contact (from a new invite of ours) has a new safety number.
+                contacts[i].verified = false
             }
             var message = ChatMessage.incoming(text, from: peer, date: date, memos: memos)
             // New until its chat has been on screen (see `chatOpened`).
             if openChat != peer { message.unread = true }
             messages.append(message)
-        case .receipt, .reaction, .closed, .request, .bundle:
-            break // Not used yet: contacts start from invites, and receipts would cost fees.
+            if case .newSession = event { refreshStatuses() } // a chat that had ended is open again
+        case .closed:
+            // The contact deleted the chat and said so: it shows as ended (`chatStatus`).
+            refreshStatuses()
+        case .receipt, .reaction, .request, .bundle:
+            break // Not used: receipts would cost fees, and contacts start from invites.
         }
     }
 

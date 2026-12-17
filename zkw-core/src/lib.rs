@@ -22,4 +22,5 @@ pub use error::{Error, Result};
 pub use identity::{safety_number, Identity, Invite, PrekeyBundle, PrekeyStore};
 pub use session::{Event, Inbox, Session};
 
-pub const PROTOCOL: &str = "zkw v0.3";
+/// What new chats speak. Chats made before build 8 stay on v0.3.
+pub const PROTOCOL: &str = "zkw v0.4";

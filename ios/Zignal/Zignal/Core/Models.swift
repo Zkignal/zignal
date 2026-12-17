@@ -78,10 +78,14 @@ struct InviteName: Codable, Hashable {
 }
 
 struct Contact: Codable, Identifiable, Hashable {
-    /// The contact's public identity key (32 bytes). Used to find the session; never shown.
+    /// The contact's public identity key, used to find the chat; never shown. 67 bytes for a
+    /// chat made with build 8 or later (P-521), 32 for one made before (see
+    /// `ProfileSession.isOldChat`). The same person has a different key in each.
     let id: Data
     /// A local nickname. Stays on this phone; never sent to anyone.
     var name: String
+    /// Marked by the user after comparing the safety number in person. It belongs to this chat
+    /// only: a newer chat with the same person has its own number and starts unmarked.
     var verified = false
     var isDemo = false
     let added: Date

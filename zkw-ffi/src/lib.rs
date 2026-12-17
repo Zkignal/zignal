@@ -14,9 +14,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use bip39::{Language, Mnemonic};
 use zeroize::Zeroizing;
 
-use zkw_core::session::{Event, Inbox, K_REACTION, K_RECEIPT, K_TEXT};
+use zkw_core::both::{self, Both, Event as AnyEvent, Status};
+use zkw_core::session::Event;
+use zkw_core::v04::session::{Event as NewEvent, EventKind};
 use zkw_core::vault::{self, KdfParams};
-use zkw_core::{Identity, Invite};
 
 uniffi::setup_scaffolding!();
 
@@ -33,7 +34,10 @@ pub enum ZkwError {
 
 impl From<zkw_core::Error> for ZkwError {
     fn from(e: zkw_core::Error) -> Self {
-        ZkwError::Crypto(e.to_string())
+        match e {
+            zkw_core::Error::Crypto("unknown contact") => ZkwError::UnknownPeer,
+            other => ZkwError::Crypto(other.to_string()),
+        }
     }
 }
 
@@ -87,14 +91,44 @@ pub struct VaultUnlock {
     pub vault: Vec<u8>,
 }
 
-#[derive(uniffi::Object)]
-pub struct ZkwInbox {
-    inner: Mutex<Inbox>,
+/// Whether a chat can be sent in.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ZkwChatStatus {
+    Open,
+    /// An old chat the user replaced by a newer chat with the same person (`by`: that chat's
+    /// contact id). It can be read, and what arrives in it is shown; nothing is sent in it.
+    Replaced { by: Vec<u8> },
+    /// The contact deleted the chat and said so. A new invite starts a new one.
+    EndedByContact,
 }
 
-fn peer_key(p: &[u8]) -> Result<[u8; 32], ZkwError> {
-    p.try_into()
-        .map_err(|_| ZkwError::InvalidInput("peer id must be 32 bytes".into()))
+/// What an invite says. Reading it makes no key and changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ZkwInviteInfo {
+    /// Made by a version before build 8: it cannot start a chat. The person who made it has to
+    /// update and make a new one.
+    pub older_version: bool,
+    /// The inviter's contact id.
+    pub inviter: Vec<u8>,
+    /// Where the first message goes.
+    pub address: Vec<u8>,
+    pub invite_id: Vec<u8>,
+    /// Unix seconds after which the invite no longer works (none for an older invite).
+    pub expiry: Option<u64>,
+}
+
+/// Reads an invite. Fails on anything that is not a whole, well-formed invite.
+#[uniffi::export]
+pub fn invite_info(invite: Vec<u8>) -> Result<ZkwInviteInfo, ZkwError> {
+    let i = both::invite_info(&invite)?;
+    Ok(ZkwInviteInfo { older_version: i.older_version, inviter: i.inviter, address: i.address, invite_id: i.invite_id.to_vec(), expiry: i.expiry })
+}
+
+/// One profile's chats: those made before build 8, which keep the protocol they were made with,
+/// and build 8's. A contact id is 32 bytes in an old chat and 67 in a build 8 chat.
+#[derive(uniffi::Object)]
+pub struct ZkwInbox {
+    inner: Mutex<Both>,
 }
 
 fn text(b: Vec<u8>) -> String {
@@ -132,22 +166,26 @@ fn to_ffi(e: Event) -> ZkwEvent {
     }
 }
 
+fn new_to_ffi(e: NewEvent) -> ZkwEvent {
+    let NewEvent { kind, peer, data } = e;
+    match kind {
+        EventKind::NewSession => ZkwEvent::NewSession { peer, text: text(data) },
+        EventKind::Message => ZkwEvent::Message { peer, text: text(data) },
+        EventKind::Receipt => ZkwEvent::Receipt { peer, data },
+        EventKind::Reaction => ZkwEvent::Reaction { peer, reaction: text(data) },
+        EventKind::Closed => ZkwEvent::Closed { peer },
+    }
+}
+
+fn out(o: both::Outgoing) -> Outgoing {
+    Outgoing { to_address: o.to_address, memos: o.memos }
+}
+
 impl ZkwInbox {
-    fn lock(&self) -> Result<MutexGuard<'_, Inbox>, ZkwError> {
+    fn lock(&self) -> Result<MutexGuard<'_, Both>, ZkwError> {
         self.inner
             .lock()
             .map_err(|_| ZkwError::Crypto("state lock poisoned".into()))
-    }
-
-    fn send_kind(&self, peer: &[u8], kind: u8, data: &[u8], now: u64) -> Result<Outgoing, ZkwError> {
-        let key = peer_key(peer)?;
-        let mut g = self.lock()?;
-        let sess = g.sessions.get_mut(&key).ok_or(ZkwError::UnknownPeer)?;
-        let memos = sess.send(kind, data, now)?;
-        Ok(Outgoing {
-            to_address: sess.peer_addr.clone(),
-            memos,
-        })
     }
 }
 
@@ -156,93 +194,105 @@ impl ZkwInbox {
     /// `seed`: at least 32 bytes derived from the wallet seed. `now`: unix seconds.
     #[uniffi::constructor]
     pub fn new(seed: Vec<u8>, now: u64) -> Result<Arc<Self>, ZkwError> {
-        let id = Identity::from_seed(&seed)?;
+        let seed = Zeroizing::new(seed);
         Ok(Arc::new(Self {
-            inner: Mutex::new(Inbox::new(id, now)),
+            inner: Mutex::new(Both::new(&seed, now)?),
         }))
     }
 
-    /// Our public identity (Ed25519 key, 32 bytes). Used as the contact id on the other side.
+    /// Our public identity in build 8 chats (P-521 key, 67 bytes). It is the contact id the other
+    /// side knows us by, and the inviter id in the invites we make.
     pub fn my_id(&self) -> Result<Vec<u8>, ZkwError> {
-        Ok(self.lock()?.me.sig_pub().to_vec())
+        Ok(self.lock()?.my_id()?)
     }
 
-    /// 60-digit safety number for verifying a contact in person.
+    /// Our public identity in chats made before build 8 (Ed25519 key, 32 bytes).
+    pub fn my_old_id(&self) -> Result<Vec<u8>, ZkwError> {
+        Ok(self.lock()?.my_old_id())
+    }
+
+    /// 60-digit safety number for verifying a contact in person. In a build 8 chat it covers the
+    /// whole first exchange of that chat, so it is new with every new chat.
     pub fn safety_number(&self, peer: Vec<u8>) -> Result<String, ZkwError> {
-        let key = peer_key(&peer)?;
-        Ok(zkw_core::safety_number(&self.lock()?.me.sig_pub(), &key))
+        Ok(self.lock()?.safety_number(&peer)?)
     }
 
-    /// Contact ids we have an active session with.
+    /// Contact ids we hold a chat with, old chats first.
     pub fn contacts(&self) -> Result<Vec<Vec<u8>>, ZkwError> {
-        Ok(self.lock()?.sessions.keys().map(|k| k.to_vec()).collect())
+        Ok(self.lock()?.contacts())
     }
 
-    /// Bytes to show as a QR code / link. `my_address`: a fresh per-contact Unified Address.
-    pub fn create_invite(&self, my_address: Vec<u8>) -> Result<Vec<u8>, ZkwError> {
-        Ok(self.lock()?.create_invite(&my_address).to_bytes()?)
+    /// Whether this chat was made before build 8.
+    pub fn is_old_chat(&self, peer: Vec<u8>) -> Result<bool, ZkwError> {
+        Ok(self.lock()?.is_old_chat(&peer)?)
     }
 
-    /// We scanned someone's invite. Returns the INIT memos to send.
+    /// Whether this chat can be sent in. Check before offering the text box.
+    pub fn chat_status(&self, peer: Vec<u8>) -> Result<ZkwChatStatus, ZkwError> {
+        Ok(match self.lock()?.status(&peer)? {
+            Status::Open => ZkwChatStatus::Open,
+            Status::Replaced { by } => ZkwChatStatus::Replaced { by },
+            Status::EndedByContact => ZkwChatStatus::EndedByContact,
+        })
+    }
+
+    /// Bytes to show as a QR code / link: always a build 8 invite, good for 7 days from `now`
+    /// (unix seconds). `my_address`: a fresh per-contact Unified Address.
+    pub fn create_invite(&self, my_address: Vec<u8>, now: u64) -> Result<Vec<u8>, ZkwError> {
+        Ok(self.lock()?.create_invite(&my_address, now)?)
+    }
+
+    /// We scanned someone's invite. Returns the first message's memos to send. An invite made
+    /// before build 8 is refused (see `invite_info`), and so is one that ends within the hour.
     pub fn start_from_invite(
         &self,
         invite: Vec<u8>,
         my_address: Vec<u8>,
         first_text: String,
+        now: u64,
     ) -> Result<Outgoing, ZkwError> {
-        let inv = Invite::from_bytes(&invite)?;
-        let memos = self.lock()?.start_from_invite(&inv, &my_address, &first_text)?;
-        Ok(Outgoing {
-            to_address: inv.address,
-            memos,
-        })
+        let (_, o) = self.lock()?.start_from_invite(&invite, &my_address, &first_text, now)?;
+        Ok(out(o))
     }
 
-    /// Cold contact: we only know their address.
-    pub fn send_hello(&self, their_address: Vec<u8>, my_address: Vec<u8>) -> Result<Outgoing, ZkwError> {
-        let memos = self.lock()?.send_hello(&my_address)?;
-        Ok(Outgoing {
-            to_address: their_address,
-            memos,
-        })
-    }
-
-    /// Accept a Request event. Returns the BUNDLE memos to send back.
-    pub fn accept_request(&self, hello_id: Vec<u8>, my_address: Vec<u8>) -> Result<Outgoing, ZkwError> {
-        let hid: [u8; 16] = hello_id
-            .as_slice()
-            .try_into()
-            .map_err(|_| ZkwError::InvalidInput("hello id must be 16 bytes".into()))?;
-        let (to_address, memos) = self.lock()?.accept_request(&hid, &my_address)?;
-        Ok(Outgoing { to_address, memos })
-    }
-
-    /// After a Bundle event: start the conversation.
-    pub fn complete_hello(&self, invite: Vec<u8>, first_text: String) -> Result<Outgoing, ZkwError> {
-        let inv = Invite::from_bytes(&invite)?;
-        let memos = self.lock()?.complete_hello(&inv, &first_text)?;
-        Ok(Outgoing {
-            to_address: inv.address,
-            memos,
-        })
-    }
-
+    /// Fails for a chat that is replaced or ended (see `chat_status`); nothing is changed then.
     pub fn send_text(&self, peer: Vec<u8>, text: String, now: u64) -> Result<Outgoing, ZkwError> {
-        self.send_kind(&peer, K_TEXT, text.as_bytes(), now)
+        Ok(out(self.lock()?.send_text(&peer, &text, now)?))
     }
 
-    pub fn send_receipt(&self, peer: Vec<u8>, data: Vec<u8>, now: u64) -> Result<Outgoing, ZkwError> {
-        self.send_kind(&peer, K_RECEIPT, &data, now)
+    /// The user says this old chat and this build 8 chat are with the same person. From then on
+    /// the old chat is not sent in. It cannot be undone; deleting the old chat removes the mark.
+    pub fn link_chats(&self, old_peer: Vec<u8>, new_peer: Vec<u8>) -> Result<(), ZkwError> {
+        Ok(self.lock()?.link(&old_peer, &new_peer)?)
     }
 
-    pub fn send_reaction(&self, peer: Vec<u8>, reaction: String, now: u64) -> Result<Outgoing, ZkwError> {
-        self.send_kind(&peer, K_REACTION, reaction.as_bytes(), now)
+    /// "Delete": erases every key and record held for this chat. Sends nothing; later messages
+    /// from the contact are dropped unread. False if there is no such contact. Save state after.
+    pub fn remove_contact(&self, peer: Vec<u8>) -> Result<bool, ZkwError> {
+        Ok(self.lock()?.remove_contact(&peer))
+    }
+
+    /// "Delete and tell them": returns one memo to send (one message fee) that tells the contact
+    /// the chat has ended, and erases the chat like `remove_contact`. The chat is gone from here
+    /// whether or not the memo is sent. Fails for a chat the contact already ended.
+    pub fn close_chat(&self, peer: Vec<u8>, now: u64) -> Result<Outgoing, ZkwError> {
+        Ok(out(self.lock()?.close_chat(&peer, now)?))
     }
 
     /// Feed every received 512-byte memo here. Returns an event, or None for
     /// memos that aren't ours, are incomplete chunks, or fail verification.
     pub fn receive(&self, memo: Vec<u8>, now: u64) -> Result<Option<ZkwEvent>, ZkwError> {
-        Ok(self.lock()?.receive(&memo, now).map(to_ffi))
+        Ok(self.lock()?.receive(&memo, now).map(|e| match e {
+            AnyEvent::Old(e) => to_ffi(e),
+            AnyEvent::New(e) => new_to_ffi(e),
+        }))
+    }
+
+    /// Erases what is past its time: ended invites, an unused second chat, old skipped keys.
+    /// Call after each sync with the time of the newest block scanned. Save state afterwards.
+    pub fn expire(&self, now: u64) -> Result<(), ZkwError> {
+        self.lock()?.expire(now);
+        Ok(())
     }
 }
 
@@ -293,14 +343,6 @@ pub struct ProfileKeys {
     pub state_key: Vec<u8>,
 }
 
-/// A pending contact request (someone sent us a HELLO). Shown in the Requests inbox.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ZkwRequest {
-    pub hello_id: Vec<u8>,
-    pub peer: Vec<u8>,
-    pub address: Vec<u8>,
-}
-
 fn key32(k: &[u8]) -> Result<[u8; 32], ZkwError> {
     k.try_into().map_err(|_| ZkwError::InvalidInput("state key must be 32 bytes".into()))
 }
@@ -314,38 +356,32 @@ pub fn profile_keys(profile_secret: Vec<u8>) -> Result<ProfileKeys, ZkwError> {
 #[uniffi::export]
 impl ZkwInbox {
     /// Restore from `export_sealed` output. Fails on wrong key, tampering, or a different identity.
+    /// Reads state saved by builds 1 to 7 as well: its chats carry on, and the next
+    /// `export_sealed` writes the newer form, which those builds refuse to open.
     #[uniffi::constructor]
     pub fn restore(identity_seed: Vec<u8>, state_key: Vec<u8>, sealed_state: Vec<u8>) -> Result<Arc<Self>, ZkwError> {
-        let id = Identity::from_seed(&identity_seed)?;
-        let clear = zkw_core::persist::open_state(&key32(&state_key)?, &sealed_state)?;
-        let json = String::from_utf8(clear).map_err(|_| ZkwError::Crypto("bad saved state".into()))?;
-        Ok(Arc::new(Self { inner: Mutex::new(Inbox::import(id, &json)?) }))
+        let seed = Zeroizing::new(identity_seed);
+        let clear = Zeroizing::new(zkw_core::persist::open_state(&key32(&state_key)?, &sealed_state)?);
+        let json = std::str::from_utf8(&clear).map_err(|_| ZkwError::Crypto("bad saved state".into()))?;
+        Ok(Arc::new(Self { inner: Mutex::new(Both::import(&seed, json)?) }))
     }
 
     /// Encrypted snapshot of all chat state. Save after every send/receive.
     pub fn export_sealed(&self, state_key: Vec<u8>) -> Result<Vec<u8>, ZkwError> {
-        let json = self.lock()?.export()?;
+        let json = Zeroizing::new(self.lock()?.export()?);
         Ok(zkw_core::persist::seal_state(&key32(&state_key)?, json.as_bytes())?)
     }
 
-    /// Call on app launch; rotates prekeys weekly. Save state afterwards if it returns true.
+    /// Call on app launch. Old chats only: keeps the keys that invites made before build 8
+    /// depend on in order, until the last of those invites has run out. Save state afterwards
+    /// if it returns true.
     pub fn rotate_prekeys_if_due(&self, now: u64) -> Result<bool, ZkwError> {
         Ok(self.lock()?.rotate_prekeys_if_due(now))
     }
 
-    pub fn requests(&self) -> Result<Vec<ZkwRequest>, ZkwError> {
-        Ok(self
-            .lock()?
-            .requests
-            .values()
-            .map(|r| ZkwRequest { hello_id: r.hello_id.to_vec(), peer: r.ik_sig.to_vec(), address: r.address.clone() })
-            .collect())
-    }
-
     /// The per-contact Zcash address we send to for this contact.
     pub fn contact_address(&self, peer: Vec<u8>) -> Result<Vec<u8>, ZkwError> {
-        let key = peer_key(&peer)?;
-        Ok(self.lock()?.sessions.get(&key).ok_or(ZkwError::UnknownPeer)?.peer_addr.clone())
+        Ok(self.lock()?.contact_address(&peer)?)
     }
 }
 
@@ -466,8 +502,8 @@ mod tests {
         let keys = profile_keys(vec![9u8; 64]).unwrap();
         let alice = ZkwInbox::new(vec![b'A'; 32], NOW).unwrap();
         let bob = ZkwInbox::new(keys.identity_seed.clone(), NOW).unwrap();
-        let invite = bob.create_invite(b"utest1bob".to_vec()).unwrap();
-        let out = alice.start_from_invite(invite, b"utest1alice".to_vec(), "hi".into()).unwrap();
+        let invite = bob.create_invite(b"utest1bob".to_vec(), NOW).unwrap();
+        let out = alice.start_from_invite(invite, b"utest1alice".to_vec(), "hi".into(), NOW).unwrap();
         for m in out.memos {
             bob.receive(m, NOW).unwrap();
         }
@@ -483,7 +519,6 @@ mod tests {
         let reply = bob.send_text(alice_id, "still here".into(), NOW).unwrap();
         let got: Vec<_> = reply.memos.into_iter().filter_map(|m| alice.receive(m, NOW).unwrap()).collect();
         assert_eq!(got, vec![ZkwEvent::Message { peer: bob.my_id().unwrap(), text: "still here".into() }]);
-        assert!(bob.requests().unwrap().is_empty());
         assert!(!bob.rotate_prekeys_if_due(NOW).unwrap());
     }
 
@@ -491,11 +526,15 @@ mod tests {
     fn swift_api_end_to_end() {
         let alice = ZkwInbox::new(vec![b'A'; 32], NOW).unwrap();
         let bob = ZkwInbox::new(vec![b'B'; 32], NOW).unwrap();
-        let invite = bob.create_invite(b"utest1bob".to_vec()).unwrap();
+        let invite = bob.create_invite(b"utest1bob".to_vec(), NOW).unwrap();
+        let info = invite_info(invite.clone()).unwrap();
+        assert_eq!((info.older_version, info.inviter, info.address, info.expiry), (false, bob.my_id().unwrap(), b"utest1bob".to_vec(), Some(NOW + 7 * 86_400)));
         let out = alice
-            .start_from_invite(invite, b"utest1alice".to_vec(), "hi".into())
+            .start_from_invite(invite, b"utest1alice".to_vec(), "hi".into(), NOW)
             .unwrap();
         assert_eq!(out.to_address, b"utest1bob");
+        assert_eq!(out.memos.len(), 5);
+        assert_eq!((alice.my_id().unwrap().len(), alice.my_old_id().unwrap().len()), (67, 32));
         let evs: Vec<_> = out
             .memos
             .into_iter()
@@ -529,10 +568,111 @@ mod tests {
             alice.safety_number(bob.my_id().unwrap()).unwrap(),
             bob.safety_number(alice_id.clone()).unwrap()
         );
-        assert!(matches!(
-            alice.send_text(vec![0; 32], "x".into(), NOW),
-            Err(ZkwError::UnknownPeer)
-        ));
+        for unknown in [vec![0; 32], vec![2; 67], vec![], vec![0; 40]] {
+            assert!(matches!(alice.send_text(unknown.clone(), "x".into(), NOW), Err(ZkwError::UnknownPeer)));
+            assert!(matches!(alice.chat_status(unknown.clone()), Err(ZkwError::UnknownPeer)));
+            assert!(matches!(alice.contact_address(unknown.clone()), Err(ZkwError::UnknownPeer)));
+            assert!(matches!(alice.close_chat(unknown.clone(), NOW), Err(ZkwError::UnknownPeer)));
+            assert!(!alice.remove_contact(unknown).unwrap());
+        }
+        assert_eq!(alice.chat_status(bob.my_id().unwrap()).unwrap(), ZkwChatStatus::Open);
+        assert!(!alice.is_old_chat(bob.my_id().unwrap()).unwrap());
+        alice.expire(NOW + 3600).unwrap();
+        assert_eq!(alice.contacts().unwrap(), vec![bob.my_id().unwrap()]);
+    }
+
+    /// Two profiles as builds 1 to 7 left them: a chat on the old protocol, saved as version 1
+    /// and sealed, plus an invite that bob made before updating. Returns what the app holds for
+    /// each (identity seed, state key, sealed state), and that invite.
+    fn saved_by_an_older_build() -> ([(Vec<u8>, Vec<u8>, Vec<u8>); 2], Vec<u8>) {
+        use zkw_core::{Identity, Inbox, Invite};
+        let (a_seed, b_seed) = (vec![b'A'; 32], vec![b'B'; 32]);
+        let mut alice = Inbox::new(Identity::from_seed(&a_seed).unwrap(), NOW);
+        let mut bob = Inbox::new(Identity::from_seed(&b_seed).unwrap(), NOW);
+        let invite = Invite::from_bytes(&bob.create_invite(b"utest1bob-old").to_bytes().unwrap()).unwrap();
+        for memo in alice.start_from_invite(&invite, b"utest1alice-old", "hi from before").unwrap() {
+            bob.receive(&memo, NOW);
+        }
+        let unused = bob.create_invite(b"utest1bob-unused").to_bytes().unwrap();
+        let seal = |inbox: &Inbox, key: u8| zkw_core::persist::seal_state(&[key; 32], inbox.export().unwrap().as_bytes()).unwrap();
+        ([(a_seed, vec![1; 32], seal(&alice, 1)), (b_seed, vec![2; 32], seal(&bob, 2))], unused)
+    }
+
+    fn pass(memos: Vec<Vec<u8>>, to: &ZkwInbox, now: u64) -> Vec<ZkwEvent> {
+        memos.into_iter().filter_map(|m| to.receive(m, now).unwrap()).collect()
+    }
+
+    #[test]
+    fn swift_api_opens_what_an_older_build_saved_and_keeps_its_chats() {
+        let ([a, b], unused) = saved_by_an_older_build();
+        let alice = ZkwInbox::restore(a.0.clone(), a.1.clone(), a.2.clone()).unwrap();
+        let bob = ZkwInbox::restore(b.0.clone(), b.1.clone(), b.2).unwrap();
+        let (a_old, b_old) = (alice.my_old_id().unwrap(), bob.my_old_id().unwrap());
+        assert_eq!(alice.contacts().unwrap(), vec![b_old.clone()]);
+        assert!(alice.is_old_chat(b_old.clone()).unwrap());
+        assert_eq!(alice.contact_address(b_old.clone()).unwrap(), b"utest1bob-old");
+        assert_eq!(alice.safety_number(b_old.clone()).unwrap(), bob.safety_number(a_old.clone()).unwrap());
+
+        // the old chat carries on, and what is saved now is opened again by this build
+        let sent = alice.send_text(b_old.clone(), "after updating".into(), NOW + 60).unwrap();
+        assert_eq!(sent.to_address, b"utest1bob-old");
+        assert_eq!(pass(sent.memos, &bob, NOW + 60), vec![ZkwEvent::Message { peer: a_old.clone(), text: "after updating".into() }]);
+        let resealed = alice.export_sealed(a.1.clone()).unwrap();
+        assert_ne!(resealed.len(), a.2.len());
+        let alice = ZkwInbox::restore(a.0.clone(), a.1.clone(), resealed).unwrap();
+        let sent = bob.send_text(a_old.clone(), "good".into(), NOW + 120).unwrap();
+        assert_eq!(pass(sent.memos, &alice, NOW + 120), vec![ZkwEvent::Message { peer: b_old.clone(), text: "good".into() }]);
+        assert!(ZkwInbox::restore(b.0, a.1, a.2).is_err(), "another profile's state was opened");
+
+        // an invite made before updating is recognised, and refused when scanned
+        let info = invite_info(unused.clone()).unwrap();
+        assert_eq!((info.older_version, info.inviter, info.expiry), (true, b_old, None));
+        assert!(alice.start_from_invite(unused, b"utest1alice-2".to_vec(), "hi".into(), NOW + 200).is_err());
+        assert_eq!(alice.contacts().unwrap().len(), 1);
+        assert!(invite_info(b"ZWI2 not an invite".to_vec()).is_err());
+    }
+
+    #[test]
+    fn swift_api_replacing_and_deleting_chats() {
+        let ([a, b], _) = saved_by_an_older_build();
+        let alice = ZkwInbox::restore(a.0, a.1.clone(), a.2).unwrap();
+        let bob = ZkwInbox::restore(b.0, b.1, b.2).unwrap();
+        let (a_old, b_old, a_new, b_new) = (alice.my_old_id().unwrap(), bob.my_old_id().unwrap(), alice.my_id().unwrap(), bob.my_id().unwrap());
+
+        // a build 8 chat beside the old one
+        let invite = alice.create_invite(b"utest1alice-new".to_vec(), NOW + 100).unwrap();
+        let first = bob.start_from_invite(invite, b"utest1bob-new".to_vec(), "on build 8".into(), NOW + 160).unwrap();
+        assert_eq!(pass(first.memos, &alice, NOW + 220), vec![ZkwEvent::NewSession { peer: b_new.clone(), text: "on build 8".into() }]);
+        assert_eq!(alice.contacts().unwrap(), vec![b_old.clone(), b_new.clone()]);
+
+        // the user says they are the same person: the old chat is read-only from then on
+        assert!(alice.link_chats(b_new.clone(), b_old.clone()).is_err());
+        alice.link_chats(b_old.clone(), b_new.clone()).unwrap();
+        assert_eq!(alice.chat_status(b_old.clone()).unwrap(), ZkwChatStatus::Replaced { by: b_new.clone() });
+        assert!(alice.send_text(b_old.clone(), "wrong chat".into(), NOW + 300).is_err());
+        let sent = alice.send_text(b_new.clone(), "right chat".into(), NOW + 300).unwrap();
+        assert_eq!(sent.to_address, b"utest1bob-new");
+        assert_eq!(pass(sent.memos, &bob, NOW + 300), vec![ZkwEvent::Message { peer: a_new.clone(), text: "right chat".into() }]);
+        let alice = ZkwInbox::restore(vec![b'A'; 32], a.1.clone(), alice.export_sealed(a.1).unwrap()).unwrap();
+        assert_eq!(alice.chat_status(b_old.clone()).unwrap(), ZkwChatStatus::Replaced { by: b_new.clone() });
+
+        // "Delete and tell them" on the old chat: one memo; bob is told and can only delete
+        let closing = alice.close_chat(b_old.clone(), NOW + 400).unwrap();
+        assert_eq!((closing.to_address.clone(), closing.memos.len()), (b"utest1bob-old".to_vec(), 1));
+        assert_eq!(alice.contacts().unwrap(), vec![b_new.clone()]);
+        assert_eq!(pass(closing.memos, &bob, NOW + 400), vec![ZkwEvent::Closed { peer: a_old.clone() }]);
+        assert_eq!(bob.chat_status(a_old.clone()).unwrap(), ZkwChatStatus::EndedByContact);
+        assert!(bob.send_text(a_old.clone(), "hello?".into(), NOW + 500).is_err());
+        assert!(bob.close_chat(a_old.clone(), NOW + 500).is_err());
+        assert!(bob.remove_contact(a_old.clone()).unwrap());
+        assert!(matches!(bob.chat_status(a_old), Err(ZkwError::UnknownPeer)));
+
+        // "Delete" on the build 8 chat: nothing is sent, and what bob writes next is not read
+        assert!(alice.remove_contact(b_new).unwrap());
+        assert!(alice.contacts().unwrap().is_empty());
+        let sent = bob.send_text(a_new.clone(), "anyone".into(), NOW + 600).unwrap();
+        assert!(pass(sent.memos, &alice, NOW + 600).is_empty());
+        assert_eq!(bob.chat_status(a_new).unwrap(), ZkwChatStatus::Open);
     }
 
     #[test]

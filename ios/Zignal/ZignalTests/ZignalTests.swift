@@ -917,14 +917,27 @@ struct InviteCodeTests {
     @Test func readsTheInviterFromARealInvite() throws {
         let keys = try ProfileKeyset(secret: secureRandom(32))
         let inbox = try ZkwInbox(seed: keys.identitySeed, now: unixNow())
-        let invite = try inbox.createInvite(myAddress: Data(sampleAddress.utf8))
+        let invite = try inbox.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         let code = InviteCode.encode(invite)
         #expect(code.hasPrefix("zignal:"))
         #expect(InviteCode.decode(code) == invite)
         #expect(InviteCode.inviterID(invite) == (try inbox.myId()))
         #expect(InviteCode.address(invite) == sampleAddress)
-        // Fits one QR code: 2,953 bytes at low error correction, 2,331 at medium.
-        #expect(code.utf8.count < 2_331, "Invite code is \(code.utf8.count) characters")
+        #expect(!InviteCode.isOlderVersion(invite))
+        #expect(InviteCode.inviterID(invite)?.count == 67)
+        // Fits one QR code at the low error correction the invite screen uses (2,953 bytes).
+        // A build 8 invite is about 2,500 characters: too many for medium correction (2,331).
+        #expect(code.utf8.count < 2_953, "Invite code is \(code.utf8.count) characters")
+    }
+
+    /// An invite made before build 8 is still read, so the screen can say why it can't be used.
+    @Test func recognisesAnInviteMadeBeforeBuild8() throws {
+        let key = try secureRandom(32)
+        let older = Data("ZWI1".utf8) + Data([0, 3]) + Data("u1q".utf8) + key + (try secureRandom(40))
+        let decoded = try #require(InviteCode.decode(InviteCode.encode(older)))
+        #expect(InviteCode.isOlderVersion(decoded))
+        #expect(InviteCode.inviterID(decoded) == key)
+        #expect(InviteCode.inviteID(decoded) == Data(older.suffix(16)))
     }
 
     @Test func toleratesWhitespaceAndCase() throws {
@@ -942,7 +955,8 @@ struct InviteCodeTests {
         #expect(InviteCode.decode("") == nil)
         #expect(InviteCode.decode("zignal:") == nil)
         #expect(InviteCode.decode("zcash:\(sampleAddress)") == nil)
-        #expect(InviteCode.decode(InviteCode.encode(Data("ZWI2".utf8) + (try secureRandom(60)))) == nil)
+        #expect(InviteCode.decode(InviteCode.encode(Data("ZWI3".utf8) + (try secureRandom(60)))) == nil)
+        #expect(InviteCode.decode(InviteCode.encode(Data("ZWI0".utf8) + (try secureRandom(60)))) == nil)
         // An address length that runs past the end leaves no room for the inviter's key.
         let short = Data("ZWI1".utf8) + Data([0x01, 0x00]) + Data(repeating: 0x71, count: 40)
         #expect(InviteCode.inviterID(short) == nil)
@@ -967,9 +981,9 @@ struct InviteGuardTests {
     @Test func newAndOwnInvites() async throws {
         let keys = try ProfileKeyset(secret: secureRandom(32))
         let (session, _) = try await open(try ProfileSession.emptyData(keys: keys), keys)
-        let theirs = try someoneElse().createInvite(myAddress: Data(sampleAddress.utf8))
+        let theirs = try someoneElse().createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         #expect(try session.checkInvite(theirs) == .new)
-        let mine = try ZkwInbox(seed: keys.identitySeed, now: unixNow()).createInvite(myAddress: Data(sampleAddress.utf8))
+        let mine = try ZkwInbox(seed: keys.identitySeed, now: unixNow()).createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         #expect(try session.checkInvite(mine) == .ownInvite)
     }
 
@@ -980,7 +994,7 @@ struct InviteGuardTests {
         var data = try ProfileSession.emptyData(keys: keys)
         data.contacts = [Contact(id: samID, name: "Sam", added: Date())]
         let (session, _) = try await open(data, keys)
-        let invite = try sam.createInvite(myAddress: Data(sampleAddress.utf8))
+        let invite = try sam.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         #expect(try session.checkInvite(invite) == .existingContact(name: "Sam"))
     }
 
@@ -988,21 +1002,21 @@ struct InviteGuardTests {
         let keys = try ProfileKeyset(secret: secureRandom(32))
         let sam = try someoneElse()
         let samID = try sam.myId()
-        let used = try sam.createInvite(myAddress: Data(sampleAddress.utf8))
+        let used = try sam.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         var data = try ProfileSession.emptyData(keys: keys)
         data.contacts = [Contact(id: samID, name: "Sam", added: Date())]
         data.acceptedInvites = [InviteCode.fingerprint(used)]
         let (session, _) = try await open(data, keys)
         #expect(try session.checkInvite(used) == .alreadyUsed)
         // A new invite from the same contact is another invite: the screen asks first.
-        let fresh = try sam.createInvite(myAddress: Data(sampleAddress.utf8))
+        let fresh = try sam.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         #expect(InviteCode.fingerprint(fresh) != InviteCode.fingerprint(used))
         #expect(try session.checkInvite(fresh) == .existingContact(name: "Sam"))
     }
 
     @Test func acceptedInvitesAreKeptAcrossSaves() async throws {
         let keys = try ProfileKeyset(secret: secureRandom(32))
-        let used = try someoneElse().createInvite(myAddress: Data(sampleAddress.utf8))
+        let used = try someoneElse().createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         var data = try ProfileSession.emptyData(keys: keys)
         data.acceptedInvites = [InviteCode.fingerprint(used)]
         let (session, store) = try await open(data, keys)
@@ -1036,11 +1050,11 @@ struct InviteNameTests {
     @Test func aFirstMessageNamesTheInviteItAnswers() throws {
         let anna = try ZkwInbox(seed: secureRandom(32), now: unixNow())
         let ben = try ZkwInbox(seed: secureRandom(32), now: unixNow())
-        let invite = try anna.createInvite(myAddress: Data(sampleAddress.utf8))
+        let invite = try anna.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         let id = try #require(InviteCode.inviteID(invite))
         #expect(id.count == 16)
         #expect(id == Data(invite.suffix(16)))
-        let out = try ben.startFromInvite(invite: invite, myAddress: Data(sampleAddress.utf8), firstText: "hi")
+        let out = try ben.startFromInvite(invite: invite, myAddress: Data(sampleAddress.utf8), firstText: "hi", now: unixNow())
         #expect(out.memos.count > 1) // a first message always takes several memos
         for memo in out.memos {
             #expect(ZkwMemo.inviteID(opening: memo, among: out.memos) == id)
@@ -1050,7 +1064,7 @@ struct InviteNameTests {
         let completing = try #require(backwards.last)
         #expect(ZkwMemo.inviteID(opening: completing, among: backwards) == id)
         // Another invite from the same person has another ID.
-        let second = try anna.createInvite(myAddress: Data(sampleAddress.utf8))
+        let second = try anna.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
         #expect(InviteCode.inviteID(second) != id)
         // Long enough for the inviter's key, too short for an ID after it.
         let short = Data("ZWI1".utf8) + Data([0, 3]) + Data("u1q".utf8) + Data(count: 40)
@@ -1210,8 +1224,8 @@ struct SendAgainTests {
         let now = unixNow()
         let alice = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
         let bob = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
-        let invite = try bob.createInvite(myAddress: Data("u1bob".utf8))
-        let start = try alice.startFromInvite(invite: invite, myAddress: Data("u1alice".utf8), firstText: "hi")
+        let invite = try bob.createInvite(myAddress: Data("u1bob".utf8), now: now)
+        let start = try alice.startFromInvite(invite: invite, myAddress: Data("u1alice".utf8), firstText: "hi", now: now)
         for memo in start.memos { _ = try bob.receive(memo: memo, now: now) }
         let bobID = try bob.myId()
 
@@ -1252,8 +1266,8 @@ struct MessageTimingTests {
         let now = unixNow()
         let alice = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
         let bob = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
-        let invite = try bob.createInvite(myAddress: Data("u1bob".utf8))
-        let start = try alice.startFromInvite(invite: invite, myAddress: Data("u1alice".utf8), firstText: "hi")
+        let invite = try bob.createInvite(myAddress: Data("u1bob".utf8), now: now)
+        let start = try alice.startFromInvite(invite: invite, myAddress: Data("u1alice".utf8), firstText: "hi", now: now)
         var started = false
         for memo in start.memos {
             if case .newSession(_, let text)? = try bob.receive(memo: memo, now: now) { started = text == "hi" }
@@ -1446,6 +1460,10 @@ struct IncomingReadingTests {
 
     @Test func recognizesZkwEnvelopes() {
         #expect(ZkwMemo.isEnvelope(envelope(type: 0x10)))
+        // Build 8's memos (version 3) share the header's layout.
+        let build8 = Data([0xFF, 0x5A, 0x57, 0x03, 0x03]) + Data(count: 507)
+        #expect(ZkwMemo.isEnvelope(build8) && ZkwMemo.opensChat(build8))
+        #expect(!ZkwMemo.isEnvelope(Data([0xFF, 0x5A, 0x57, 0x04]) + Data(count: 508))) // a later version
         #expect(ZkwMemo.opensChat(envelope(type: 0x03)))
         #expect(!ZkwMemo.opensChat(envelope(type: 0x10)))
         #expect(!ZkwMemo.isEnvelope(textMemo))
@@ -1499,8 +1517,8 @@ struct ChainClockTests {
         let chain: UInt64 = 1_790_000_000
         let alice = try ZkwInbox(seed: secureRandom(32), now: chain)
         let bob = try ZkwInbox(seed: secureRandom(32), now: chain)
-        let invite = try bob.createInvite(myAddress: Data("utest1bob".utf8))
-        let first = try alice.startFromInvite(invite: invite, myAddress: Data("utest1alice".utf8), firstText: "hi")
+        let invite = try bob.createInvite(myAddress: Data("utest1bob".utf8), now: chain)
+        let first = try alice.startFromInvite(invite: invite, myAddress: Data("utest1alice".utf8), firstText: "hi", now: chain)
         for memo in first.memos { _ = try bob.receive(memo: memo, now: chain) }
         let bobId = try bob.myId()
         // A phone 3 days behind used to stamp this with its own day: Bob drops it.
@@ -1556,9 +1574,9 @@ struct ChainClockTests {
         #expect(try inbox.rotatePrekeysIfDue(now: chain))
         #expect(try !inbox.rotatePrekeysIfDue(now: chain))
         // An invite made after that is answered at the chain's time.
-        let invite = try inbox.createInvite(myAddress: Data("utest1new".utf8))
+        let invite = try inbox.createInvite(myAddress: Data("utest1new".utf8), now: chain)
         let other = try ZkwInbox(seed: secureRandom(32), now: chain)
-        let first = try other.startFromInvite(invite: invite, myAddress: Data("utest1other".utf8), firstText: "hi")
+        let first = try other.startFromInvite(invite: invite, myAddress: Data("utest1other".utf8), firstText: "hi", now: chain)
         #expect(try first.memos.compactMap { try inbox.receive(memo: $0, now: chain) }.count == 1)
     }
 
@@ -1567,28 +1585,29 @@ struct ChainClockTests {
         // Block times from a light server that is wrong, or lying: 22 days ahead.
         let ahead = chain + 22 * 86_400
 
-        // Rotation on that time alone drops the prekeys an invite was made from, and the
+        // Erasing what is past its time on that time alone drops a 7-day invite, and the
         // invite's first message can't be read any more.
         let bob = try ZkwInbox(seed: secureRandom(32), now: chain)
-        let lostInvite = try bob.createInvite(myAddress: Data("utest1bob".utf8))
-        #expect(try bob.rotatePrekeysIfDue(now: ahead))
+        let lostInvite = try bob.createInvite(myAddress: Data("utest1bob".utf8), now: chain)
+        try bob.expire(now: ahead)
         let alice = try ZkwInbox(seed: secureRandom(32), now: chain)
-        let lost = try alice.startFromInvite(invite: lostInvite, myAddress: Data("utest1alice".utf8), firstText: "hi")
+        let lost = try alice.startFromInvite(invite: lostInvite, myAddress: Data("utest1alice".utf8), firstText: "hi", now: chain)
         #expect(try lost.memos.compactMap { try bob.receive(memo: $0, now: chain) }.isEmpty)
 
         // What the app does: a block time 22 days away from what its height says doesn't
-        // match, so nothing is rotated or dropped, and the invite still opens its chat.
+        // match, so nothing is erased (`ProfileSession.refreshFromWallet`), and the invite
+        // still opens its chat.
         let carol = try ZkwInbox(seed: secureRandom(32), now: chain)
-        let keptInvite = try carol.createInvite(myAddress: Data("utest1carol".utf8))
+        let keptInvite = try carol.createInvite(myAddress: Data("utest1carol".utf8), now: chain)
         let height = 3_600_000
         let real = try #require(HeightClock.time(at: height))
         let lying = ChainClock.reading(chain: real + (ahead - chain), height: height)
         #expect(ChainClock.agreed(lying) == nil)
         if let agreed = ChainClock.agreed(lying) {
-            _ = try carol.rotatePrekeysIfDue(now: agreed)
+            try carol.expire(now: agreed)
         }
         let dave = try ZkwInbox(seed: secureRandom(32), now: chain)
-        let kept = try dave.startFromInvite(invite: keptInvite, myAddress: Data("utest1dave".utf8), firstText: "hi")
+        let kept = try dave.startFromInvite(invite: keptInvite, myAddress: Data("utest1dave".utf8), firstText: "hi", now: chain)
         #expect(try kept.memos.compactMap { try carol.receive(memo: $0, now: chain) }.count == 1)
     }
 }
@@ -2456,14 +2475,14 @@ struct InboxRollbackTests {
         let keys = try ProfileKeyset(secret: secureRandom(32))
         let alice = try ZkwInbox(seed: keys.identitySeed, now: now)
         let bob = try ZkwInbox(seed: ProfileKeyset(secret: secureRandom(32)).identitySeed, now: now)
-        let first = try alice.startFromInvite(invite: try bob.createInvite(myAddress: Data("u1bob".utf8)),
-                                              myAddress: Data("u1alice".utf8), firstText: "hi")
+        let first = try alice.startFromInvite(invite: try bob.createInvite(myAddress: Data("u1bob".utf8), now: now),
+                                              myAddress: Data("u1alice".utf8), firstText: "hi", now: now)
         for memo in first.memos { _ = try bob.receive(memo: memo, now: now) }
 
         // "Start over" from a new invite of Bob's, whose save then fails.
         let before = try alice.exportSealed(stateKey: keys.stateKey)
-        _ = try alice.startFromInvite(invite: try bob.createInvite(myAddress: Data("u1bob".utf8)),
-                                      myAddress: Data("u1alice".utf8), firstText: "again")
+        _ = try alice.startFromInvite(invite: try bob.createInvite(myAddress: Data("u1bob".utf8), now: now),
+                                      myAddress: Data("u1alice".utf8), firstText: "again", now: now)
         let restored = try ProfileSession.restoredInbox(before, keys: keys)
 
         func readByBob(_ memos: [Data]) throws -> String? {
@@ -2698,5 +2717,129 @@ struct BlockSpacingTests {
         #expect(WalletStart.likelyTip(now: later) >= fastest)
         #expect(WalletStart.check(String(fastest), now: later) == .valid(fastest))
         #expect(WalletStart.check("35434050", now: later) == .notMinedYet)
+    }
+}
+
+
+/// Build 8: chats made before it keep working, every new chat is build 8, and a chat can be
+/// deleted or ended by the contact.
+@MainActor
+struct Build8ChatTests {
+    /// A profile whose inbox already holds a build 8 chat with `other` (who has read its first
+    /// message), saved as the app saves it.
+    private func profileWithChat() async throws -> (ProfileSession, ProfileStore, ProfileKeyset, ZkwInbox, Data) {
+        let now = unixNow()
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        let other = try ZkwInbox(seed: secureRandom(32), now: now)
+        let mine = try ZkwInbox(seed: keys.identitySeed, now: now)
+        let first = try mine.startFromInvite(invite: try other.createInvite(myAddress: Data(sampleAddress.utf8), now: now),
+                                             myAddress: Data(sampleAddress.utf8), firstText: "hi", now: now)
+        for memo in first.memos { _ = try other.receive(memo: memo, now: now) }
+        let peer = try other.myId()
+        var data = try ProfileSession.emptyData(keys: keys)
+        data.inbox = try mine.exportSealed(stateKey: keys.stateKey)
+        data.contacts = [Contact(id: peer, name: "Sam", added: Date())]
+        data.messages = [ChatMessage.outgoing("hi", to: peer, memos: first.memos.count)]
+        let store = try makeTempStore()
+        try store.reset(with: [(data, keys)])
+        return (try await ProfileSession.open(keys: keys, store: store), store, keys, other, peer)
+    }
+
+    @Test func aNewChatIsBuild8() async throws {
+        let (session, _, _, _, peer) = try await profileWithChat()
+        #expect(peer.count == 67)
+        #expect(!session.isOldChat(peer))
+        #expect(session.chatStatus(peer) == .open)
+        #expect(session.oldChat(linkedTo: peer) == nil)
+        #expect(session.linkableOldChats.isEmpty)
+        let number = try #require(session.safetyNumber(for: peer))
+        #expect(number.filter(\.isNumber).count == 60)
+        #expect(number.split(separator: " ").count == 12)
+        #expect(protocolVersion() == "zkw v0.4")
+    }
+
+    @Test func anInviteMadeBeforeBuild8IsRefusedAndOneOfOursIsOurs() async throws {
+        let (session, _, keys, _, _) = try await profileWithChat()
+        let address = Data(sampleAddress.utf8)
+        func older(_ key: Data) -> Data {
+            Data("ZWI1".utf8) + Data([UInt8(address.count >> 8), UInt8(address.count & 0xFF)]) + address
+                + key + (try! secureRandom(64))
+        }
+        #expect(try session.checkInvite(older(try secureRandom(32))) == .olderVersion)
+        // One this profile made before updating is still its own.
+        let oldID = try ZkwInbox(seed: keys.identitySeed, now: 0).myOldId()
+        #expect(try session.checkInvite(older(oldID)) == .ownInvite)
+        let ownNew = try ZkwInbox(seed: keys.identitySeed, now: 0).createInvite(myAddress: address, now: unixNow())
+        #expect(try session.checkInvite(ownNew) == .ownInvite)
+        #expect(ZignalError.olderInvite.errorDescription?.contains("older version") == true)
+    }
+
+    @Test func deleteErasesTheChatAndSendsNothing() async throws {
+        let (session, store, keys, other, peer) = try await profileWithChat()
+        #expect(await session.deleteChat(peer, inform: false))
+        #expect(session.contacts.isEmpty && session.messages.isEmpty)
+        #expect(session.errorText == nil)
+        // Saved: the reopened profile has no chat, and what the contact sends isn't read.
+        let reopened = try await ProfileSession.open(keys: keys, store: store)
+        #expect(reopened.contacts.isEmpty)
+        let inbox = try ProfileSession.restoredInbox(try #require(try store.load(keys)).inbox, keys: keys)
+        #expect(try inbox.contacts().isEmpty)
+        let later = try other.sendText(peer: try inbox.myId(), text: "still there?", now: unixNow())
+        #expect(try later.memos.compactMap { try inbox.receive(memo: $0, now: unixNow()) }.isEmpty)
+        // Nothing to delete twice.
+        #expect(await !reopened.deleteChat(peer, inform: false))
+    }
+
+    @Test func informingTheContactNeedsTheWalletAndChangesNothingWithout() async throws {
+        let (session, store, keys, _, peer) = try await profileWithChat()
+        let before = try store.load(keys)
+        #expect(await !session.deleteChat(peer, inform: true))
+        #expect(session.errorText == ZignalError.walletNotReady.errorDescription)
+        #expect(session.contacts.count == 1)
+        #expect(try store.load(keys) == before)
+    }
+
+    @Test func aChatTheContactEndedShowsAsEndedAndSendsNothing() async throws {
+        let (session, store, keys, other, peer) = try await profileWithChat()
+        // The contact deletes the chat and informs this phone; the notice is read as the wallet
+        // would read it, into the saved inbox.
+        let inbox = try ProfileSession.restoredInbox(try #require(try store.load(keys)).inbox, keys: keys)
+        let notice = try other.closeChat(peer: try inbox.myId(), now: unixNow())
+        #expect(notice.memos.count == 1)
+        var events: [ZkwEvent] = []
+        for memo in notice.memos { if let event = try inbox.receive(memo: memo, now: unixNow()) { events.append(event) } }
+        #expect(events == [.closed(peer: peer)])
+        var data = try #require(try store.load(keys))
+        data.inbox = try inbox.exportSealed(stateKey: keys.stateKey)
+        try store.save(data, keys)
+        session.close()
+
+        let reopened = try await ProfileSession.open(keys: keys, store: store)
+        #expect(reopened.chatStatus(peer) == .endedByContact)
+        await reopened.send("hello?", to: peer)
+        #expect(reopened.errorText == ZignalError.chatEnded.errorDescription)
+        #expect(reopened.messages(with: peer).count == 1)
+        // Telling them is refused (nobody is left to read it); deleting works.
+        reopened.errorText = nil
+        #expect(await !reopened.deleteChat(peer, inform: true))
+        #expect(await reopened.deleteChat(peer, inform: false))
+        #expect(reopened.contacts.isEmpty)
+    }
+
+    @Test func theDemoContactCanBeDeletedAndStartedAgain() async throws {
+        let store = try makeTempStore()
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        try store.reset(with: [(ProfileSession.emptyData(keys: keys), keys)])
+        let session = try await ProfileSession.open(keys: keys, store: store)
+        session.demoReplyDelay = .zero
+        await session.startDemoChat()
+        let demo = try #require(session.contacts.first)
+        #expect(demo.id.count == 67)
+        #expect(await session.deleteChat(demo.id, inform: true)) // the demo is never told: plain delete
+        #expect(session.contacts.isEmpty && !session.hasDemoContact)
+        #expect(try store.load(keys)?.demoContact == nil)
+        await session.startDemoChat()
+        #expect(session.messages.count == 2)
+        #expect(session.errorText == nil)
     }
 }
