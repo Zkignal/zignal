@@ -411,6 +411,25 @@ impl Inbox {
     }
 
     /// Never returns an error to the caller: anything invalid is dropped silently.
+    // --- ending a chat ---
+    /// Erases what this inbox holds for a contact: the chat's keys, both addresses and its
+    /// replay records. Nothing is sent. Later memos from that contact match no chat and are
+    /// dropped unread, and the invite that started the chat can't start it again (an invite
+    /// works once). Returns false if there is no such contact.
+    pub fn remove_contact(&mut self, peer: &[u8; 32]) -> bool {
+        self.sessions.remove(peer).is_some()
+    }
+
+    /// One last memo telling the contact that this chat has ended (`K_CLOSE`), then
+    /// `remove_contact`. The memo is encrypted and authenticated like every message, so only
+    /// the contact can end a chat.
+    pub fn close_chat(&mut self, peer: &[u8; 32], now: u64) -> Result<Vec<Vec<u8>>> {
+        let memos = self.sessions.get_mut(peer).ok_or(Error::Crypto("unknown contact"))?.send(K_CLOSE, &[], now)?;
+        self.sessions.remove(peer);
+        Ok(memos)
+    }
+
+    // --- receiving ---
     pub fn receive(&mut self, memo: &[u8], now: u64) -> Option<Event> {
         let env = Envelope::decode(memo)?;
         let (kind, tag, payload) = self.reasm.add(&env, now)?;

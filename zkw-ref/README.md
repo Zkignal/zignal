@@ -7,10 +7,16 @@ prove the design works and pin down exact bytes, so other implementations (the R
 
 ## Run
 ```
-python3 -m unittest -v          # 32 tests
+python3 -m unittest -v          # 46 tests
 python3 -m vectors.generate     # regenerate vectors (only after a deliberate protocol change)
+python3 -m vectors.generate_v04 # the same for the build 8 model (writes into ../zkw-core/tests)
 ```
-Needs Python 3.11+ and `cryptography` >= 47 (for ML-KEM). Nothing else.
+Needs Python 3.11+ and `cryptography` >= 47 (for ML-KEM); the build 8 model needs >= 50
+(ML-KEM-1024 beside P-521). Nothing else.
+
+`zkw/v04.py` is the model of build 8's protocol (v0.4: P-521 with ML-KEM-1024). It is one file
+on its own and shares no code with the v0.3 files beside it; the two protocols cannot read each
+other. The rest of this page describes v0.3.
 
 ## Layout
 | File | What it does |
@@ -21,8 +27,10 @@ Needs Python 3.11+ and `cryptography` >= 47 (for ML-KEM). Nothing else.
 | `zkw/ratchet.py` | Double Ratchet with header encryption; transactional decrypt; persistence |
 | `zkw/session.py` | Hybrid PQXDH handshake, sessions, cold HELLO/BUNDLE flow, inbox router, replay protection |
 | `zkw/vault.py` | PIN vault (Argon2id, three identical slots: unlock, duress and panic PINs; opens version 1 two-slot vaults) |
+| `zkw/v04.py` | Build 8's protocol (v0.4) as a model: invite, first exchange, ratchet with post-quantum renewal, inbox, deleting a chat |
 | `tests/test_protocol.py` | End-to-end and unit tests |
-| `vectors/` | Deterministic vectors for the ports |
+| `tests/test_v04.py` | Tests for the build 8 model |
+| `vectors/` | Deterministic vectors for the ports (`generate_v04.py`: the build 8 model's) |
 
 ## What the tests prove
 - Invite (QR) and cold-contact (HELLO, BUNDLE, INIT) flows both work end to end
@@ -35,6 +43,8 @@ Needs Python 3.11+ and `cryptography` >= 47 (for ML-KEM). Nothing else.
 - Receipts and reactions are indistinguishable from text messages on the wire
 - Identity-key substitution in a prekey bundle is caught
 - PIN vault: unlock, duress, panic and wrong PINs; identical file size; the duress PIN never wipes; the panic PIN wipes only the real profile; version 1 vaults still open
+- Deleting a chat erases its keys and nothing brings it back; ending a chat tells the contact once, and only the contact can end it
+- An ML-KEM key that is not in canonical form is refused, also inside an invite its owner signed
 
 ## Measured sizes
 - Single-memo text: up to 402 bytes (512 minus 25 envelope, 68 encrypted header, 16 tag, 1 kind byte)

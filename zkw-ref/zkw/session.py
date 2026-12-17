@@ -266,6 +266,22 @@ class Inbox:
         self.invite_addrs[hello_id] = my_addr
         return req.address, E.split(E.T_BUNDLE, P.rand(8), inv.to_bytes())
 
+    # --- ending a chat ---
+    def remove_contact(self, peer_id: str) -> bool:
+        """Erase what this inbox holds for a contact: the chat's keys, both addresses and its
+        replay records. Nothing is sent. Later memos from that contact match no chat and are
+        dropped unread, and the invite that started the chat can't start it again (an invite
+        works once). Returns False if there is no such contact."""
+        return self.sessions.pop(peer_id, None) is not None
+
+    def close_chat(self, peer_id: str, now: float | None = None) -> list[bytes]:
+        """One last memo telling the contact that this chat has ended (K_CLOSE), then
+        `remove_contact`. The memo is encrypted and authenticated like every message, so only
+        the contact can end a chat. KeyError for an unknown contact."""
+        memos = self.sessions[peer_id].send(K_CLOSE, b"", now)
+        del self.sessions[peer_id]
+        return memos
+
     # --- receiving ---
     def receive(self, memo: bytes, now: float | None = None) -> Event | None:
         now = time.time() if now is None else now

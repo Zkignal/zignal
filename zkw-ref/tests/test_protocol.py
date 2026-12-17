@@ -1,5 +1,6 @@
 """End-to-end and unit tests. Run: python3 -m unittest -v"""
 import json
+import struct
 import unittest
 
 from zkw import envelope as E
@@ -232,6 +233,71 @@ class SessionTests(unittest.TestCase):
         again = a2b.send_text("see you at six", two_days_on)             # encrypted again that day
         self.assertEqual(deliver(bob, again, two_days_on)[0].data, b"see you at six")
         self.assertEqual(deliver(alice, b2a.send_text("ok", two_days_on), two_days_on)[0].data, b"ok")
+
+    def test_deleting_a_chat_erases_its_keys_and_nothing_brings_it_back(self):
+        alice, bob, init, _ = pair()
+        a_id, b_id = alice.me.sig_pub.hex(), bob.me.sig_pub.hex()
+        self.assertEqual(deliver(bob, alice.sessions[b_id].send_text("one", NOW))[0].data, b"one")
+        self.assertTrue(bob.remove_contact(a_id))
+        self.assertNotIn(a_id, bob.sessions)
+        self.assertFalse(bob.remove_contact(a_id))                         # already gone
+        # Alice isn't told. Her later messages are dropped unread, today and later.
+        self.assertEqual(deliver(bob, alice.sessions[b_id].send_text("two", NOW)), [])
+        self.assertEqual(deliver(bob, alice.sessions[b_id].send_text("three", NOW + EPOCH_S), NOW + EPOCH_S), [])
+        # The first message of the old chat, read again (a wallet rescan), doesn't bring it back.
+        self.assertEqual(deliver(bob, init), [])
+        self.assertNotIn(a_id, bob.sessions)
+        # A new invite starts a new chat with the same person.
+        invite = Invite.from_bytes(bob.create_invite(B_ADDR).to_bytes())
+        evs = deliver(bob, alice.start_from_invite(invite, A_ADDR, "again"))
+        self.assertEqual((evs[0].kind, evs[0].data), ("new_session", b"again"))
+        self.assertEqual(deliver(alice, bob.sessions[a_id].send_text("ok", NOW))[0].data, b"ok")
+
+    def test_ending_a_chat_tells_the_contact_and_only_the_contact_can(self):
+        alice, bob, _, _ = pair()
+        a_id, b_id = alice.me.sig_pub.hex(), bob.me.sig_pub.hex()
+        deliver(alice, bob.sessions[a_id].send_text("hi alice", NOW))
+        closing = alice.close_chat(b_id, NOW)
+        self.assertEqual(len(closing), 1)                                   # one memo, one fee
+        self.assertNotIn(b_id, alice.sessions)                              # her keys are gone
+        evs = deliver(bob, closing)
+        self.assertEqual([(e.kind, e.peer_id) for e in evs], [("closed", a_id)])
+        self.assertEqual(deliver(bob, closing), [])                         # read once
+        # Whatever Bob still sends is not read on Alice's phone.
+        self.assertEqual(deliver(alice, bob.sessions[a_id].send_text("still there?", NOW)), [])
+        with self.assertRaises(KeyError):
+            alice.close_chat(b_id, NOW)
+        # Someone else's close ends their own chat with Bob, never Alice's.
+        alice2, bob2, _, _ = pair()
+        mallory = Inbox(Identity.from_seed(b"M" * 32), now=NOW)
+        invite = Invite.from_bytes(bob2.create_invite(B_ADDR).to_bytes())
+        deliver(bob2, mallory.start_from_invite(invite, b"utest1mallory", "hello"))
+        evs = deliver(bob2, mallory.close_chat(bob2.me.sig_pub.hex(), NOW))
+        self.assertEqual([(e.kind, e.peer_id) for e in evs], [("closed", mallory.me.sig_pub.hex())])
+        self.assertEqual(deliver(bob2, alice2.sessions[bob2.me.sig_pub.hex()].send_text("fine", NOW))[0].data, b"fine")
+
+    def test_a_malformed_mlkem_key_is_refused(self):
+        def with_first_coefficient(key, value):
+            out = bytearray(key)
+            out[0], out[1] = value & 0xFF, (out[1] & 0xF0) | (value >> 8)
+            return bytes(out)
+
+        good = P.mlkem_pub_bytes(P.mlkem_gen())
+        P.mlkem_encaps(with_first_coefficient(good, 3328))                  # the largest allowed
+        for value in (3329, 4095):                                          # q and above: not canonical
+            with self.assertRaises(P.CryptoError):
+                P.mlkem_encaps(with_first_coefficient(good, value))
+        # An invite whose owner signed such a key starts no chat.
+        alice = Inbox(Identity.from_seed(b"A" * 32), now=NOW)
+        mallory = Inbox(Identity.from_seed(b"M" * 32), now=NOW)
+        invite = Invite.from_bytes(mallory.create_invite(B_ADDR).to_bytes())
+        bundle = invite.bundle
+        bundle.pqspk = with_first_coefficient(bundle.pqspk, 4095)
+        bundle.pqspk_sig = P.sign(mallory.me.sig, P.L_SIG_PQSPK, struct.pack(">I", bundle.pqspk_id) + bundle.pqspk)
+        bundle.verify()                                                     # the signature itself is fine
+        with self.assertRaises(P.CryptoError):
+            alice.start_from_invite(invite, A_ADDR, "hi")
+        self.assertEqual(alice.sessions, {})
 
     def test_forward_secrecy(self):
         alice, bob, _, _ = pair()

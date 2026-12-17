@@ -129,7 +129,13 @@ def mlkem_pub_bytes(k: MLKEM768PrivateKey) -> bytes:
 def mlkem_encaps(pub: bytes) -> tuple[bytes, bytes]:
     """Returns (ciphertext, shared_secret)."""
     _req_len(pub, MLKEM768_PK_LEN, "ml-kem public key")
-    ss, ct = MLKEM768PublicKey.from_public_bytes(pub).encapsulate()
+    try:
+        # Refuses a key that isn't in canonical form: every coefficient must be below
+        # q = 3329 (FIPS 203, section 7.2, the modulus check). The Rust core does the same.
+        key = MLKEM768PublicKey.from_public_bytes(pub)
+    except ValueError:
+        raise CryptoError("malformed ml-kem public key") from None
+    ss, ct = key.encapsulate()
     return ct, ss
 
 

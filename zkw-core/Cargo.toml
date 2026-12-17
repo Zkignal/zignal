@@ -13,7 +13,10 @@ crate-type = ["lib", "staticlib"]
 [dependencies]
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
 ed25519-dalek = { version = "2", features = ["zeroize"] }
-ml-kem = { version = "0.2", features = ["deterministic", "zeroize"] }
+# One ML-KEM library for both protocols (768 for today's chats, 1024 for build 8). 0.2.3 and
+# 0.3.8 cannot be in one build: each needs a different `kem` 0.3. Exact versions: vetted 2026-12-14.
+ml-kem = { version = "=0.3.8", default-features = false, features = ["zeroize"] }
+p521 = { version = "=0.14.1", default-features = false, features = ["ecdh"] }
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
 hmac = "0.12"
@@ -23,7 +26,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 zeroize = { version = "1", features = ["derive"] }
 thiserror = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# 1.0.157 or later: earlier versions have three advisories (RUSTSEC-2026-0649, -0650, -0659).
+serde_json = "1.0.157"
 hex = "0.4"
 
 [profile.release]

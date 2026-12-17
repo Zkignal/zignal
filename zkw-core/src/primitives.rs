@@ -6,11 +6,13 @@ use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
-use ml_kem::kem::{Decapsulate, DecapsulationKey, Encapsulate, EncapsulationKey};
-use ml_kem::{Ciphertext, EncodedSizeUser, KemCore, MlKem768, MlKem768Params, B32};
+use ml_kem::array::Array;
+use ml_kem::kem::Decapsulate;
+use ml_kem::{ml_kem_768, KeyExport, TryKeyInit};
 use rand_core::{OsRng, RngCore};
 use sha2::Sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::Zeroize;
 
 use crate::error::{fail, Error, Result};
 
@@ -34,7 +36,7 @@ pub const MLKEM768_CT_LEN: usize = 1088;
 pub const AEAD_TAG_LEN: usize = 16;
 pub const AEAD_NONCE_LEN: usize = 12;
 
-pub type MlKemDk = DecapsulationKey<MlKem768Params>;
+pub type MlKemDk = ml_kem_768::DecapsulationKey;
 
 // ---------- randomness ----------
 pub fn rand_array<const N: usize>() -> [u8; N] {
@@ -113,47 +115,44 @@ pub fn verify(pubk: &[u8], label: &[u8], msg: &[u8], sig: &[u8]) -> Result<()> {
 // ---------- ML-KEM-768 (FIPS 203) ----------
 /// Returns (decapsulation key, encoded public key).
 pub fn mlkem_gen() -> (MlKemDk, Vec<u8>) {
-    let (dk, ek) = MlKem768::generate(&mut OsRng);
-    (dk, ek.as_bytes().to_vec())
+    let mut seed = rand_array::<64>();
+    let dk = MlKemDk::from_seed(Array::from(seed));
+    seed.zeroize();
+    let ek = dk.encapsulation_key().to_bytes().to_vec();
+    (dk, ek)
 }
 
 /// 64-byte seed = d || z (FIPS 203), same as pyca/cryptography `from_seed_bytes`.
 pub fn mlkem_from_seed(seed: &[u8]) -> Result<(MlKemDk, Vec<u8>)> {
-    if seed.len() != 64 {
-        return fail("ml-kem seed must be 64 bytes");
-    }
-    let mut d = B32::default();
-    d.copy_from_slice(&seed[..32]);
-    let mut z = B32::default();
-    z.copy_from_slice(&seed[32..]);
-    let (dk, ek) = MlKem768::generate_deterministic(&d, &z);
-    Ok((dk, ek.as_bytes().to_vec()))
+    let seed: ml_kem::Seed = Array::try_from(seed).map_err(|_| Error::Crypto("ml-kem seed must be 64 bytes"))?;
+    let dk = MlKemDk::from_seed(seed);
+    let ek = dk.encapsulation_key().to_bytes().to_vec();
+    Ok((dk, ek))
 }
 
-/// Returns (ciphertext, shared secret).
+/// Returns (ciphertext, shared secret). A key with an out-of-range number is refused
+/// (FIPS 203 section 7.2), which the library used before this one did not check.
 pub fn mlkem_encaps(pubk: &[u8]) -> Result<(Vec<u8>, [u8; 32])> {
     if pubk.len() != MLKEM768_PK_LEN {
         return fail("ml-kem public key must be 1184 bytes");
     }
-    let mut enc = ml_kem::Encoded::<EncapsulationKey<MlKem768Params>>::default();
-    enc.copy_from_slice(pubk);
-    let ek = EncapsulationKey::<MlKem768Params>::from_bytes(&enc);
-    let (ct, ss) = ek
-        .encapsulate(&mut OsRng)
-        .map_err(|_| Error::Crypto("ml-kem encapsulation failed"))?;
-    Ok((ct.to_vec(), to32(&ss, "ml-kem shared secret")?))
+    let ek = ml_kem_768::EncapsulationKey::new_from_slice(pubk).map_err(|_| Error::Crypto("ml-kem public key refused"))?;
+    let mut m: ml_kem::B32 = Array::from(rand_array::<32>());
+    let (ct, mut ss) = ek.encapsulate_deterministic(&m);
+    m.as_mut_slice().zeroize();
+    let out = to32(&ss, "ml-kem shared secret");
+    ss.as_mut_slice().zeroize();
+    Ok((ct.to_vec(), out?))
 }
 
 pub fn mlkem_decaps(dk: &MlKemDk, ct: &[u8]) -> Result<[u8; 32]> {
     if ct.len() != MLKEM768_CT_LEN {
         return fail("ml-kem ciphertext must be 1088 bytes");
     }
-    let mut c = Ciphertext::<MlKem768>::default();
-    c.copy_from_slice(ct);
-    let ss = dk
-        .decapsulate(&c)
-        .map_err(|_| Error::Crypto("ml-kem decapsulation failed"))?;
-    to32(&ss, "ml-kem shared secret")
+    let mut ss = dk.decapsulate_slice(ct).map_err(|_| Error::Crypto("ml-kem decapsulation failed"))?;
+    let out = to32(&ss, "ml-kem shared secret");
+    ss.as_mut_slice().zeroize();
+    out
 }
 
 // ---------- AEAD: ChaCha20-Poly1305 ----------
