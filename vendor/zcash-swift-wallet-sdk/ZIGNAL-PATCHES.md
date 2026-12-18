@@ -142,8 +142,9 @@ the versions used here have no NU8.
 - Checked: librustzcash's own tests for `zcash_protocol` (58) and `zcash_primitives` (67) with
   the three changes; the 14 crates compiled with this library's features and lock file (523
   units, no warnings); the library built for the iPhone and the Simulator; the app's tests;
-  and sending, receiving and syncing on an iPhone before the upgrade. It has not yet synced
-  past a live NU8 activation.
+  and sending, receiving and syncing on an iPhone before the upgrade. On December 17, 2026 it
+  synced past NU8's activation on mainnet (block 3,685,000), and sending and receiving
+  worked after it.
 
 ## Fix: `stop()` could be undone by the SDK itself
 

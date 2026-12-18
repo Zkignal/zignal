@@ -11,6 +11,65 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-17
+
+### Added
+- **Build 8 protocol (v0.4) for every new chat.** P-521 with ML-KEM-1024 (FIPS 203's largest
+  size), HKDF and HMAC with SHA-512, memo version 3. The invite carries the inviter's P-521
+  identity key, a P-521 key and an ML-KEM-1024 key made for that invite only, 32 random bytes
+  and its expiry; the keys are erased once the invite is used or its 7 days end. The first
+  message's keys come from three P-521 exchanges, the ML-KEM-1024 secret and the invite's
+  random bytes, salted with a SHA-512 hash of the whole invite and first message, so a
+  changed invite or first message can't start a chat. No signatures. After the first
+  message, a P-521 Double Ratchet with header encryption, plus a post-quantum renewal: new
+  ML-KEM-1024 keys and answers travel in pieces in the memos' spare space, both ways, and
+  each completed exchange is mixed into the ratchet. Keys for skipped messages are erased
+  after 14 days of chain time. The safety number is computed over the whole handshake, so
+  each chat has its own. A build 8 invite is 1,870 bytes (about 2,500 characters as text);
+  a chat's first message takes 5 memos. Built in `zkw-core/src/v04/` against a new Python
+  model, `zkw-ref/zkw/v04.py`, with shared test vectors, end-to-end, saved-state and
+  mutation tests (88 core tests in all). Not reviewed by anyone outside the project yet; the
+  `p521` and `ml-kem` libraries say they have never been independently audited.
+  (`7166f67`)
+- **One profile holds chats of both protocols** (`zkw-core/src/both.rs`). Chats made before
+  build 8 keep working on v0.3; memos are routed by their version byte. Saved state moves to
+  version 2 and reads version 1, so every chat comes through the update (checked on state
+  saved by the build 7 core). v0.3 now uses `ml-kem` 0.3.8 too, because two versions of the
+  library can't be in one build; its bytes on the wire don't change. (`7166f67`)
+- **Delete chat.** Contact info > Delete chat offers Delete (erases the chat and its keys from
+  this phone and sends nothing) and Delete and inform contact (first sends one memo that
+  ends the chat on the contact's phone, which then shows "ended by contact" and offers only
+  Delete). If that memo doesn't go out, the chat is still deleted here and the app says the
+  contact wasn't told. The demo contact can be deleted and started again. (`2215a93`)
+- **Linking an old chat.** Once a build 8 chat with the same person exists, Contact info >
+  Same person as an older chat links the old one to it. The old chat becomes read-only, with
+  a link to the newer chat, and the new chat takes the old name. (`2215a93`)
+
+### Changed
+- **The app speaks v0.4.** Every new invite is a build 8 invite, valid for 7 days of the
+  chain's time; a phone stops accepting one an hour before it runs out. An invite made by a
+  version before build 8 is recognised and refused with a message to ask for a new one;
+  invites you made before updating still start chats. If both people scan each other's
+  invite, both chats work and the unused one is erased after 7 days (before, this broke
+  the chat on both phones). The bridge (`zkw-ffi`) gains calls for deleting, ending, linking
+  and reading chats and invites; the cold-contact, receipt and reaction calls, which the app
+  never used, are gone. Swift bindings regenerated. Version text `zkw v0.4`. (`2215a93`)
+- **"Verified in person"** replaces the plain verified mark, and is kept per chat: a new chat
+  with the same person starts unverified, because it has its own safety number. (`2215a93`)
+- **Hourly clean-up on the chain's time:** expired build 8 invites, unused second chats and
+  old skipped-message keys are erased while the app is open and the chain's time is
+  trusted. (`2215a93`)
+- **NU8 is live.** It activated at mainnet block 3,685,000 on December 17, 2026. Tested
+  after activation on an iPhone: syncing, and messages sent and received. The README, the notes for Zcash developers and `ZIGNAL-PATCHES.md` say so.
+
+### Checked
+- 88 core tests, 8 bridge tests (network cut), 176 app tests and 2 UI tests. On one iPhone
+  after NU8: a build 8 chat started by pasting an invite and by scanning its QR code from
+  another phone's screen, 5 memos for the first message and 1 for a reply, linking an old
+  chat, Delete, and Delete and inform contact.
+- ML-KEM-1024 rejects a ciphertext changed in any one of its 1,568 bytes (the class of bug
+  in CVE-2026-10097, where one library compared only 1,536 of them).
+
 ## 2026-12-15
 
 ### Fixed

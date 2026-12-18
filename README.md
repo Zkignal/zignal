@@ -10,8 +10,10 @@ Zignal is a messaging app, not a wallet. Its balance only pays the network fee f
 message, and we don't advise using it as a wallet.
 
 On top of Zcash's own memo encryption, Zignal adds a post-quantum hybrid handshake and a
-Double Ratchet. A leaked wallet viewing key reveals neither past messages nor who sent them,
-only some metadata (see [Security notes](#security-notes-and-known-limitations)).
+Double Ratchet. Chats started from build 8 on use P-521 with ML-KEM-1024 and keep mixing fresh
+ML-KEM-1024 secrets into the ratchet as the chat goes on. A leaked wallet viewing key reveals
+neither past messages nor who sent them, only some metadata (see
+[Security notes](#security-notes-and-known-limitations)).
 
 > **Status:** experimental and not audited. In private testing on TestFlight, with testers
 > invited by the developer. It runs on Zcash mainnet with real ZEC, so use small amounts.
@@ -27,6 +29,9 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 17 | **Build 8 encryption for every new chat.** New invites and chats use P-521 with ML-KEM-1024 (FIPS 203's largest size), SHA-512, and fresh ML-KEM-1024 secrets mixed into the ratchet as the chat goes on, carried in the memos' spare space. Invite keys are made for one invite and erased once it is used or its 7 days end. Chats made before keep working on the earlier protocol; an invite made by an older version is refused with a message to ask for a new one. (`7166f67` `2215a93`) |
+| Dec 17 | **Delete chat.** In Contact info: Delete (erases the chat from this phone and sends nothing) or Delete and inform contact (one memo tells the contact's phone the chat has ended; it then shows it as ended). An old chat can be linked to a new chat with the same person and becomes read-only. The mark is now "Verified in person" and is kept per chat. (`2215a93`) |
+| Dec 17 | **NU8 is live.** It activated at mainnet block 3,685,000 on December 17. Zignal synced past it and sent and received messages after it. (`cb38171`) |
 | Dec 15 | **Ready for the NU8 network upgrade.** NU8 activates at Zcash mainnet block 3,685,000, expected on December 17, 2026. The wallet library now knows the upgrade, so Zignal keeps syncing and sending after that block; earlier versions stop syncing there until they are updated. A light server that serves no data for the current shielded pool is refused again, a check that had been off since NU7. (`cb38171`) |
 | Dec 15 | **"Tap to send again" on a later day writes the message again.** A message's memos carry the day they were written on, and a contact's phone reads them only within a day of it. Once no copy can be mined any more and the day has changed, the text is encrypted again with the new day's tag, so it is read. Every message now shows its date, memo count and status, and a name typed for an invite is saved as it is typed. (`81f7654`) |
 | Dec 9 | **The Tor library moves to arti 0.44.** With 0.43, Tor could fail to connect when the Tor network's consensus lacked one line, and Zignal then couldn't reach its server over Tor. (`aca4ec2`) |
@@ -40,15 +45,18 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Branch or tag | What it holds |
 |---|---|
-| `main` | Releases: tested versions of `dev`, each tagged (`private-testing-1` to `-7`). |
+| `main` | Releases: tested versions of `dev`, each tagged (`private-testing-1` and on). |
 | `dev` | Where work continues. |
 | tag `zecathon-final` | The Zecathon submission (October 28, 2026), exactly as submitted. |
 | `nu7` (tag `zecathon-nu7`) | The submission plus only the SDK update for NU7, tested on mainnet past activation. |
 
 **Tested** on iPhones and the Simulator on Zcash mainnet since November 1: wallets upgraded
-from the Zecathon build, messages both ways with Tor on and off before and after NU7,
+from the Zecathon build, messages both ways with Tor on and off before and after NU7 and NU8,
 interrupted sends (no second fee), restores of one or both profiles, and two profiles
-messaging each other on one iPhone. 169 app tests and 2 UI tests pass.
+messaging each other on one iPhone. Build 8, on one iPhone after NU8: a new chat started by
+pasting an invite and by scanning its QR code from another phone's screen, messages both
+ways, linking an old chat, Delete, and Delete and inform contact. 176 app tests and 2 UI
+tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -133,8 +141,15 @@ scans the restored profile's new invite and is asked before the chat starts over
 - **Real messages on mainnet:** each profile has its own Zcash wallet. Messages go out as
   shielded transactions and arrive on the other phone after about one block plus a sync.
 - **Invites:** show a single-use QR code on one phone, scan or paste it on the other, and
-  send a first message. Each contact gets a fresh shielded address. Either side can name the
-  contact as the chat starts; names stay on the phone.
+  send a first message. An invite works for 7 days of the chain's time. Each contact gets a
+  fresh shielded address. Either side can name the contact as the chat starts; names stay
+  on the phone.
+- **Delete chat:** Delete erases a chat from this phone and sends nothing. Delete and inform
+  contact first sends one memo that ends the chat on the contact's phone too, which then
+  shows it as ended and offers only Delete.
+- **Chats from before build 8** keep working as they were. Once a build 8 chat with the
+  same person exists, the old one can be linked to it (Contact info > Same person as an
+  older chat) and becomes read-only.
 - **Delivery status:** every message shows when it was sent, how many memos it took and its
   status: sending, sent, delivered (in a block), not sent (with tap to send again) or received.
   A send cut short by locking the app shows sent while its transaction waits, then delivered
@@ -145,11 +160,13 @@ scans the restored profile's new invite and is asked before the chat starts over
   go out in a row, only when that helps), sync status, and network settings (server list and
   a Tor switch).
 - **NU7 ready:** the wallet library is built from source on the NU7 releases of librustzcash.
-- **NU8 ready:** the library also knows the NU8 upgrade (mainnet block 3,685,000), from a
-  public copy of librustzcash with the upgrade added.
-- **Messaging core (Rust):** memo envelope, hybrid post-quantum handshake, Double Ratchet,
-  inbox, replay protection, encrypted save and restore, three-PIN vault. Checked byte for byte
-  against an independent Python reference.
+- **NU8:** the library also knows the NU8 upgrade, from a public copy of librustzcash with
+  the upgrade added. NU8 activated at mainnet block 3,685,000 on December 17, and Zignal
+  syncs, sends and receives past it.
+- **Messaging core (Rust):** two protocols side by side: v0.4 (build 8) for every new chat
+  and v0.3 for chats made before. Memo envelope, hybrid post-quantum handshake, Double
+  Ratchet, inbox, replay protection, encrypted save and restore, three-PIN vault. Checked byte
+  for byte against an independent Python model.
 - **Phone security:** an unlock PIN, a duress PIN that opens a working decoy profile with its
   own wallet, and a panic PIN that silently erases the real profile and opens the decoy. A
   24-word recovery phrase per profile, encrypted storage, lock on background, contact
@@ -166,7 +183,7 @@ attached to a payment. Zignal is built for messages, and ZEC only pays the netwo
 |---|---|---|
 | Who can read it | Anyone with the recipient's viewing key, past and future memos alike | A viewing key shows ciphertext and a short header: a second end-to-end layer with forward secrecy |
 | Who sent it | No proven sender: anyone can write any name in a memo | Every contact is authenticated in the handshake; safety numbers to compare |
-| Quantum | Zcash's note encryption uses classical cryptography | Hybrid post-quantum handshake (X25519 + ML-KEM-768) inside the memos |
+| Quantum | Zcash's note encryption uses classical cryptography | Hybrid post-quantum handshake inside the memos (new chats: P-521 + ML-KEM-1024, renewed as the chat goes on; older chats: X25519 + ML-KEM-768) |
 | Addresses | You hand out your wallet address | A fresh shielded address per contact; no transparent addresses |
 | Conversation | Shown with each transaction | A chat per contact, delivery status, long messages split across memos |
 | On the phone | PIN or Face ID | Duress PIN with a working decoy wallet; panic PIN that erases the real profile |
@@ -187,7 +204,8 @@ that's on the roadmap.
   Zignal only uses shielded addresses: to fund it from an exchange, withdraw to a wallet that
   accepts transparent deposits (such as ZODL or Zingo), shield there, then send to Zignal.
   On one phone: New chat > Show my invite. On the other: New chat > Scan or paste an invite,
-  then write a first message. Only one of you scans.
+  then write a first message. Only one of you scans. Build 8 invites are dense QR codes:
+  turn the screen's brightness up and hold the camera steady.
 - **One iPhone, on chain:** set up and fund both profiles, then in one profile New chat >
   Show my invite > Copy invite, and in the other New chat > Scan or paste an invite > Paste.
 - **One iPhone, no ZEC:** use the demo contact (New chat > Start demo chat) to see the full
@@ -199,8 +217,8 @@ that's on the roadmap.
 
 | Path | What it is |
 |---|---|
-| `zkw-core/` | Rust messaging core: memo envelope, handshake, Double Ratchet, inbox, persistence, PIN vault |
-| `zkw-ref/` | Python reference implementation and test vectors (the protocol's ground truth) |
+| `zkw-core/` | Rust messaging core: memo envelope, handshake, Double Ratchet, inbox, persistence, PIN vault; v0.4 (build 8) in `src/v04/` |
+| `zkw-ref/` | Python reference implementation and test vectors (the protocol's ground truth); the build 8 model in `zkw/v04.py` |
 | `zkw-ffi/` | Swift bindings for `zkw-core` (UniFFI) and the iOS XCFramework build script |
 | `ios/Zignal/` | SwiftUI iOS app: `Core/` (storage, vault, sessions, wallet), `UI/` (screens), `Generated/` (bindings) |
 | `ios/Zignal/scripts/` | Downloads and hash-checks the Zcash Sapling parameters bundled into the app |
@@ -208,6 +226,10 @@ that's on the roadmap.
 | `docs/` | [Notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md): what building Zignal showed about the light-wallet stack |
 
 ## Protocol at a glance
+
+Every new chat uses v0.4 (build 8). Chats made before build 8 stay on v0.3 and keep working;
+the two cannot read each other, and the memo's version byte (3 or 2) says which one a memo
+belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 
 - **Transport:** one shielded Zcash transaction per message. Each 512-byte memo is a
   zero-value output to the contact's address, so the recipient never receives dust. Long
@@ -217,19 +239,27 @@ that's on the roadmap.
   - The first byte is `0xFF`, which marks the memo as binary data under ZIP-302, so wallets
     never try to read it as text.
   - Receipts and reactions are indistinguishable from text on the wire.
-- **Handshake:** PQXDH-style hybrid of X25519 and ML-KEM-768 (FIPS 203), with signed prekeys.
-  The initiator's identity is encrypted inside the handshake.
-- **Messages:** Double Ratchet with header encryption (forward secrecy and post-compromise
-  security).
-- **Contacts:** single-use invites by QR code or paste. Each contact gets its own receive
-  address. Contacts verify each other with a 60-digit safety number. The core also supports
-  cold contact requests that the recipient must accept; the app doesn't offer them yet.
+- **Handshake (v0.4):** a hybrid of P-521 and ML-KEM-1024 (FIPS 203) with three P-521
+  exchanges. The invite carries the inviter's identity key, keys made for that invite only,
+  and 32 random bytes; all of it, and the whole first message, go into the keys, so a
+  changed invite or first message can't start a chat. The initiator's identity is encrypted
+  inside the first message. No signatures. Chats from before build 8 use v0.3: X25519 with
+  ML-KEM-768 and signed weekly prekeys.
+- **Messages (v0.4):** Double Ratchet over P-521 with header encryption, and a post-quantum
+  renewal: new ML-KEM-1024 keys and answers travel in pieces in the memos' spare space, in
+  both directions, and each completed exchange is mixed into the ratchet. So forward
+  secrecy and recovery after a compromise don't rest on P-521 alone. Keys for skipped
+  messages are erased after 14 days of chain time.
+- **Contacts:** single-use invites by QR code or paste, valid for 7 days. Each contact gets
+  its own receive address. Contacts verify each other with a 60-digit safety number; in
+  build 8 it is computed over the whole handshake, so each chat has its own.
 - **Conversation lookup:** a tag that rotates daily (each UTC day, by the chain's block
   time) instead of any sender identifier. It sits in the memo's readable header (see the
   security notes).
-- **Primitives:** X25519, Ed25519, ML-KEM-768, ChaCha20-Poly1305, HKDF-SHA256, Argon2id,
-  all from widely used RustCrypto and dalek crates (not every one of them has had an
-  independent audit). No custom primitives.
+- **Primitives (v0.4):** P-521, ML-KEM-1024, ChaCha20-Poly1305, HKDF-SHA512 and
+  HMAC-SHA512. v0.3 adds X25519, Ed25519, ML-KEM-768 and HKDF-SHA256. The PIN vault uses
+  Argon2id. All from widely used RustCrypto and dalek crates (not every one of them has had
+  an independent audit; `p521` and `ml-kem` say they never have). No custom primitives.
 
 ## How the app uses Zcash
 
@@ -244,8 +274,8 @@ that's on the roadmap.
   contact and every invite, so contacts can't link you across chats. No transparent address
   is ever shown or used. Since NU6.3, these payments land in the Ironwood shielded pool.
 - **Fees:** standard ZIP-317 fees of 5,000 zatoshis per action: 0.0001 ZEC for a one-memo
-  message (two actions) and about 0.00025 ZEC for a chat's first message (four memos and
-  the change). From block 3,590,000 (November 19, 2026), the network's
+  message (two actions) and about 0.0003 ZEC for a build 8 chat's first message (five memos
+  and the change). From block 3,590,000 (November 19, 2026), the network's
   standard fee is 1,000 zatoshis per action (ZIP 2009). Zignal keeps paying 5,000 until
   its Zcash SDK moves to the librustzcash release with the new fee: still valid, just
   five times more than needed. Fees are public and reveal roughly how many memos a
@@ -279,7 +309,8 @@ that's on the roadmap.
   14 librustzcash crates now come from Zignal's public copy,
   [Zkignal/librustzcash](https://github.com/Zkignal/librustzcash/tree/zignal/nu8-on-zcb-0.25.0):
   the commit used until now plus three changes from upstream (the upgrade and its two
-  activation heights). Transactions stay version 6, which NU8 keeps valid.
+  activation heights). Transactions stay version 6, which NU8 keeps valid. NU8 activated on
+  December 17, 2026, and Zignal syncs, sends and receives past it.
 - **Patched SDK:** the app builds against Zignal's fork of the Zcash Swift SDK 3.0.0 in
   `vendor/`. Its Swift code fixes two bugs in the released SDK
   that kept a locked wallet working in the background until the app was closed: stopping a
@@ -704,10 +735,11 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   its wallet database (which keeps its memos), can see that Zignal is in use, group a day's
   messages by chat, count them, see how long each one is, and see when a chat started. A
   chat's first message also carries its invite's ID, so someone who saw that invite can match
-  the two, and the IDs of the inviter's prekeys: counters that grow by two each week, so
-  they show roughly how long the inviter's profile has existed. Message text and who your
-  contacts are stay encrypted. Random prekey IDs, and encrypting more of the header, are on
-  the roadmap.
+  the two. In chats from before build 8 it also carries the IDs of the inviter's prekeys:
+  counters that grow by two each week, so they show roughly how long the inviter's profile
+  has existed; build 8 has no prekey IDs. The version byte shows whether a memo belongs to a
+  build 8 chat. Message text and who your contacts are stay encrypted. Encrypting more of
+  the header is on the roadmap.
 - **Seed in memory:** while a profile is unlocked, its wallet seed stays in memory to sign
   sends. Swift can't reliably wipe memory after lock; the Rust core wipes its own copies.
 - **PIN strength:** with a copy of the Keychain, PINs can only be tried on the phone itself,
@@ -760,25 +792,34 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   screenshot the app warns you to delete it, and nothing can detect a camera.
 - **One phrase, two roles:** a profile's 24-word phrase is both its wallet seed and its
   messaging identity. Anyone with the words can spend the funds and pose as you to your
-  contacts with the same safety number, though they can't read past messages.
-- **First message of a chat:** forward secrecy for the very first message rests on the weekly
-  rotation of signed prekeys; there are no one-time prekeys yet. From the first reply on, the
-  Double Ratchet applies.
-- **Unused invites:** an invite stops working after two to three weeks: by then the keys it
-  carries have been replaced. Its ID, though, stays valid until it's used: someone who
-  holds an old unused invite and any newer invite of yours can still start a chat from the
-  old one, months later. Whoever uses an invite first becomes that contact. Show an invite
-  only to the person it's for, and compare safety numbers before trusting a chat. Expiry
-  for the ID is on the roadmap.
-- **Starting a chat:** only one person scans. If both scan each other's invite before either
-  phone has read the other's first message, the chat breaks on both phones without a sign;
-  the invite screens say so, and a fix needs the next invite format. An invite used before
-  is refused, and a new invite from an existing contact asks before starting the chat over.
-  A used invite whose address or ID was edited isn't recognized as used and asks too: the
-  next invite format signs both.
-- **Spam:** anyone with one of your addresses can send you contact requests (not shown in the
-  app yet) or partial messages for the price of a fee. Zignal's core keeps at most 32 requests
-  and 64 incomplete messages, dropping the oldest first.
+  contacts, though they can't read past messages. In chats from before build 8 they would
+  even show the same safety number; a build 8 chat they start has a new one.
+- **First message of a chat:** in build 8 it is protected by keys made for that one invite,
+  erased once it is used or its 7 days end, so a phone seized later can't open it. In chats
+  from before build 8 its forward secrecy rests on the weekly rotation of signed prekeys.
+  From the first reply on, the Double Ratchet applies.
+- **Unused invites:** a build 8 invite works for 7 days of the chain's time, and its keys are
+  erased then; a phone stops accepting it an hour before, so the first message can still
+  arrive in time. Whoever uses an invite first becomes that contact. Show an invite only to
+  the person it's for, and compare safety numbers in person before trusting a chat. An
+  invite made by a version before build 8 is refused.
+- **Starting a chat:** only one person needs to scan. In build 8, if both scan each other's
+  invite, both chats work; the one that isn't used is erased after 7 days. (Before build 8
+  this broke the chat on both phones; the app's invite screens still give that older
+  warning.) An invite used before is refused, and a new invite from an existing contact
+  asks before a new chat starts. A changed invite can't start a chat: everything in it goes
+  into the keys.
+- **A deleted chat:** Delete only erases this phone's copy; the contact keeps theirs and
+  isn't told. Delete and inform contact sends one memo, which costs a fee and shows on chain
+  like any message. If that memo doesn't go out, the chat is still gone from this phone and
+  the app says the contact wasn't told.
+- **Two protocols for a while:** chats made before build 8 keep their earlier protection
+  (X25519 with ML-KEM-768) until they are replaced by a build 8 chat with the same person
+  and deleted. Linking makes an old chat read-only; it doesn't change how its past messages
+  were protected.
+- **Spam:** anyone with one of your addresses can send you partial messages, or contact
+  requests in the older protocol (never shown in the app), for the price of a fee. Zignal's
+  core keeps at most 32 requests and 64 incomplete messages, dropping the oldest first.
 - **NU7:** NU7 activated on mainnet at block 3,543,405 on November 6, 2026, at 02:34 UTC.
   - The Zecathon build (`zecathon-final`) uses SDK 3.0.0's prebuilt library, so it
     stops syncing and can't send after that.
@@ -790,14 +831,15 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
     `dev`. It is tagged `zecathon-nu7` and was tested on mainnet after activation.
   - The light server you use must run NU7-ready software (Zebra 7.0.0 or later), or syncing
     stops until it does.
-- **NU8:** NU8 activates on mainnet at block 3,685,000, expected on December 17, 2026.
-  - Zignal versions from before this change stop syncing at that block and can't send.
+- **NU8:** NU8 activated on mainnet at block 3,685,000 on December 17, 2026.
+  - Zignal versions from before `cb38171` stop syncing at that block and can't send.
     Updating fixes it, and nothing is lost.
-  - Not yet tested on a live network: the library's NU8 support was checked by compiling it
-    and with librustzcash's own tests, not by syncing past an NU8 activation.
+  - Tested past activation on an iPhone: syncing, and messages sent and received.
   - The library doesn't read version 7 transactions, NU8's new format. Zignal's own messages
     and payments are version 6. What the wallet does with ZEC sent to it in a version 7
     transaction hasn't been tested.
+  - NU8 closes the Sapling pool to new deposits. Zignal uses only the current shielded pool,
+    so nothing changes for it.
   - The light server you use must run NU8-ready software, or syncing stops until it does.
 - **20-second blocks (ZIP 223):** a community poll on December 1, 2026 backed them. The
   proposal is still a draft and is not part of NU8, so blocks stay 25 seconds apart. If it
@@ -807,8 +849,9 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- **Next: post-quantum protection for every message,** with forward secrecy, not only the
-  handshake. It changes the protocol, so chats will start over once.
+- **Next: post-quantum sealing on the phone.** On iPhones with iOS 26 or later, the key that
+  seals the PIN vault and the device key will also use ML-KEM-1024 in the Secure Enclave,
+  beside today's P-256 key; earlier iOS versions keep today's seal.
 - **Tor library update** past arti 0.44 to a current Arti, as soon as librustzcash builds
   with one (see Security notes).
 - **After NU8:** a Zcash library that reads version 7 transactions, on a current
@@ -822,10 +865,9 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   action), with the app's fee texts in the same change.
 - **Length privacy:** an option to pad messages to fixed memo counts, so the fee doesn't show
   how long a message was.
-- **Hardening from the reviews:** one-time prekeys for a chat's first message; random prekey
-  IDs; a memo header that shows less to a viewing key; unused invites that expire with their
-  keys and can be revoked; a sign when a contact resets a chat; PIN rules that keep the
-  three PINs apart; a panic wipe that leaves the wallet folder looking the same, without
+- **Hardening from the reviews:** a memo header that shows less to a viewing key; unused
+  invites that can be revoked before their 7 days end; a sign when a contact resets a chat;
+  PIN rules that keep the three PINs apart; a panic wipe that leaves the wallet folder looking the same, without
   the extra save; a notice when the Secure Enclave seal can't be made.
 - **Notes from other wallets:** show the text memos other wallets attach to the ZEC they send
   you, read-only and labelled "sender not verified", with no links.
@@ -859,6 +901,8 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-09 | `aca4ec2` | The Tor library on arti 0.44; release `private-testing-6` |
 | 2026-12-15 | `81f7654` | "Tap to send again" on a later day; date, memos and status on every message |
 | 2026-12-15 | `cb38171` | Ready for NU8, on Zignal's public copy of librustzcash |
+| 2026-12-17 | `7166f67` | Build 8 core: protocol v0.4 (P-521 with ML-KEM-1024) beside v0.3 |
+| 2026-12-17 | `2215a93` | Build 8 in the app: every new chat on v0.4; delete chat; linking old chats |
 
 ## Credits
 
@@ -874,7 +918,7 @@ libraries:
   listed in `ZIGNAL-PATCHES.md`. It includes
   **[librustzcash](https://github.com/zcash/librustzcash)** (MIT/Apache-2.0) and
   **[arti](https://gitlab.torproject.org/tpo/core/arti)** (Tor in Rust, MIT/Apache-2.0).
-- **RustCrypto** crates: `ml-kem`, `chacha20poly1305`, `hkdf`, `hmac`, `sha2`, `argon2`.
+- **RustCrypto** crates: `p521`, `ml-kem`, `chacha20poly1305`, `hkdf`, `hmac`, `sha2`, `argon2`.
 - **dalek-cryptography**: `x25519-dalek`, `ed25519-dalek`.
 - **`bip39`** crate for recovery phrases.
 - **[UniFFI](https://github.com/mozilla/uniffi-rs)** (Mozilla, MPL-2.0) for the Swift

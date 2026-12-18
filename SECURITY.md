@@ -44,10 +44,11 @@ The README's [Security notes and known limitations](README.md#security-notes-and
 lists what Zignal doesn't protect against yet: for example, one 24-word phrase is both the
 wallet seed and the messaging identity, Tor (on for new profiles) doesn't cover syncing
 or the wallet's live feed of new transactions, and the fee shows how many memos a
-transaction carries. Also known: the address inside an
+transaction carries. Also known: in chats from before build 8 the address inside an
 invite isn't signed, so a tampered invite can block a chat (it can't read or forge
-messages). These aren't treated as new vulnerabilities, unless you find a way to make them
-worse.
+messages); in build 8 everything in an invite goes into the keys, so a changed invite only
+fails to start a chat. These aren't treated as new vulnerabilities, unless you find a way
+to make them worse.
 
 ## Testing rules
 

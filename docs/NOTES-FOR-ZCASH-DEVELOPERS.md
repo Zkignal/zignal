@@ -2,8 +2,9 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know. Updated December 15, 2026:
-note 7 is rewritten for NU8, and note 6 says where 20-second blocks stand.
+note says what we saw, where the code is, and what we don't know. Updated December 17, 2026:
+note 7 says how the NU8 activation went for us; on December 15 it was rewritten for NU8, and
+note 6 says where 20-second blocks stand.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -251,11 +252,16 @@ per action; it moves when its Zcash library does.
 
 ## 7. Getting ready for a network upgrade: what NU8 took
 
-**Where it stands.** NU8 (ZIP 280) activates on mainnet at block 3,685,000, expected on
-December 17, 2026. It has been active on testnet since block 4,726,000 (December 11). Its
-consensus branch ID is `0x42E13092`. The mainnet height was set on December 13, less than four
-days before activation. 20-second blocks (ZIP 223) are not part of it (note 6). This note was
-written before activation.
+**Where it stands.** NU8 (ZIP 280) activated on mainnet at block 3,685,000 on December 17,
+2026, after testnet (block 4,726,000, December 11). Its consensus branch ID is `0x42E13092`.
+The mainnet height was set on December 13, less than four days before activation. 20-second
+blocks (ZIP 223) are not part of it (note 6). The rest of this note was written before
+activation.
+
+**How it went for us.** With the backport below, an iPhone synced past the activation
+through a light server running NU8-ready software, and Zignal's version 6 transactions
+were mined after it, messages both ways included. We haven't tested receiving ZEC sent in
+a version 7 transaction.
 
 **What an app on a light wallet needs before activation.**
 - **A Zcash library that knows the upgrade.** A new upgrade means a new consensus branch ID.

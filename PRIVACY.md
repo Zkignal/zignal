@@ -34,7 +34,8 @@ which delivers the app to testers.
 - **Messages:** each one goes out as an encrypted memo inside a shielded Zcash transaction.
   It is stored on the Zcash blockchain permanently and can't be deleted by anyone. Sender,
   recipient, amount and the message are hidden on chain. Your contact can read what you send
-  them.
+  them. Deleting a chat in the app erases it from your phone only: the memos stay on chain
+  (still encrypted) and your contact keeps their copy.
 - **Wallet traffic:** the app talks only to the light server at the top of your server list
   (Network settings). The default servers are public and run by others, not by Zignal:
   zec.rocks, Stardust and Cake Wallet. You can use your own instead.

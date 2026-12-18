@@ -33,9 +33,18 @@ let saved = try inbox.exportSealed(stateKey: keys.stateKey)
 let restored = try ZkwInbox.restore(identitySeed: keys.identitySeed, stateKey: keys.stateKey,
                                     sealedState: saved)
 
-// Contacts and messages
-let invite = try inbox.createInvite(myAddress: perContactAddress)      // show as QR / link
-let out = try inbox.startFromInvite(invite: scanned, myAddress: ua, firstText: "hi")
+// Contacts and messages. Every new invite and chat is build 8 (v0.4); chats made before
+// stay on v0.3. `now` is the chain's time, never the phone's.
+let invite = try inbox.createInvite(myAddress: perContactAddress, now: now)  // show as QR / text
+let info = try inviteInfo(invite: scanned)            // info.olderVersion: refuse, ask for a new one
+let out = try inbox.startFromInvite(invite: scanned, myAddress: ua, firstText: "hi", now: now)
 // wallet: send out.memos as ONE shielded transaction to out.toAddress
 if let event = try inbox.receive(memo: memo512, now: now) { /* switch on event */ }
+try inbox.expire(now: now)                            // erases expired invites, spare chats, old keys
+
+// Chats
+let status = try inbox.chatStatus(peer: id)           // .open, .replaced(by:), .endedByContact
+try inbox.linkChats(oldPeer: oldId, newPeer: newId)   // the old chat becomes read-only
+_ = try inbox.removeContact(peer: id)                 // Delete: nothing is sent
+let notice = try inbox.closeChat(peer: id, now: now)  // Delete and inform contact: send notice.memos
 ```
