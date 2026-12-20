@@ -29,7 +29,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
-| Dec 18 | **Post-quantum seal on the phone.** On iOS 26 and later, the PIN vault and the device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024; opening needs both. Phones that have Zignal move at the next unlock; earlier iOS versions keep the P-256 seal. Network shows which seal the phone uses. The invite screens no longer say that both scanning breaks a chat (build 8 fixed that). |
+| Dec 20 | **Post-quantum seal on the phone.** On iOS 26 and later, the PIN vault and the device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024; opening needs both. Phones that have Zignal move at the next unlock; earlier iOS versions keep the P-256 seal. Network shows which seal the phone uses. The invite screens no longer say that both scanning breaks a chat (build 8 fixed that). (`de7e5b1`) |
 | Dec 17 | **Build 8 encryption for every new chat.** New invites and chats use P-521 with ML-KEM-1024 (FIPS 203's largest size), SHA-512, and fresh ML-KEM-1024 secrets mixed into the ratchet as the chat goes on, carried in the memos' spare space. Invite keys are made for one invite and erased once it is used or its 7 days end. Chats made before keep working on the earlier protocol; an invite made by an older version is refused with a message to ask for a new one. (`7166f67` `2215a93`) |
 | Dec 17 | **Delete chat.** In Contact info: Delete (erases the chat from this phone and sends nothing) or Delete and inform contact (one memo tells the contact's phone the chat has ended; it then shows it as ended). An old chat can be linked to a new chat with the same person and becomes read-only. The mark is now "Verified in person" and is kept per chat. (`2215a93`) |
 | Dec 17 | **NU8 is live.** It activated at mainnet block 3,685,000 on December 17. Zignal synced past it and sent and received messages after it. (`cb38171`) |
@@ -56,8 +56,11 @@ from the Zecathon build, messages both ways with Tor on and off before and after
 interrupted sends (no second fee), restores of one or both profiles, and two profiles
 messaging each other on one iPhone. Build 8, on one iPhone after NU8: a new chat started by
 pasting an invite and by scanning its QR code from another phone's screen, messages both
-ways, linking an old chat, Delete, and Delete and inform contact. 176 app tests and 2 UI
-tests pass.
+ways, linking an old chat, Delete, and Delete and inform contact. Build 9, on the Simulator
+and on an iPhone with iOS 26 or later, installed over build 8: both profiles open and show
+the post-quantum seal, also after a restart of the phone; a wrong PIN is refused; chats and
+messages carry on. The six default light servers checked after NU8 on December 20. 188 app
+tests and 2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -260,7 +263,10 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 - **Primitives (v0.4):** P-521, ML-KEM-1024, ChaCha20-Poly1305, HKDF-SHA512 and
   HMAC-SHA512. v0.3 adds X25519, Ed25519, ML-KEM-768 and HKDF-SHA256. The PIN vault uses
   Argon2id. All from widely used RustCrypto and dalek crates (not every one of them has had
-  an independent audit; `p521` and `ml-kem` say they never have). No custom primitives.
+  an independent audit; `p521` and `ml-kem` say they never have). Zignal's own code uses `p521`
+  0.14.1 for key agreement only. The Tor library in the vendored SDK lists `p521` 0.13.3 and
+  `ecdsa` 0.16.9, older than the versions with the signing flaws in RUSTSEC-2026-0662 and
+  RUSTSEC-2026-0675. No custom primitives.
 
 ## How the app uses Zcash
 
@@ -903,6 +909,8 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-15 | `cb38171` | Ready for NU8, on Zignal's public copy of librustzcash |
 | 2026-12-17 | `7166f67` | Build 8 core: protocol v0.4 (P-521 with ML-KEM-1024) beside v0.3 |
 | 2026-12-17 | `2215a93` | Build 8 in the app: every new chat on v0.4; delete chat; linking old chats |
+| 2026-12-18 | `c72659a` | Docs for build 8 and NU8; release `private-testing-8` |
+| 2026-12-20 | `de7e5b1` | Post-quantum seal on the phone: P-256 with ML-KEM-1024 in the Secure Enclave |
 
 ## Credits
 

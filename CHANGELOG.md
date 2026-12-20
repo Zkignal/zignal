@@ -11,7 +11,7 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
-## 2026-12-18
+## 2026-12-20
 
 ### Added
 - **Post-quantum seal on the phone (iOS 26 and later).** The PIN vault and the device key are
@@ -20,18 +20,32 @@ the same commit.
   unlocked, this device only, no Face ID prompt). Format 2: an ephemeral P-256 key and an
   ML-KEM-1024 ciphertext per write; both shared secrets go through HKDF-SHA512 into one
   AES-GCM key, so breaking either key alone opens nothing. New Keychain items
-  (`pqSealKey`, `pqSealedVault`, `pqSealedFileKey`).
+  (`pqSealKey`, `pqSealedVault`, `pqSealedFileKey`). (`de7e5b1`)
 - **Network > This phone** shows the seal in use: post-quantum, or P-256 with the reason.
+  (`de7e5b1`)
 
 ### Changed
 - **Phones that already have Zignal move at the next unlock** on iOS 26 and later. Each item
   is written under the new seal, read back and opened before the older copy is deleted; the
   P-256-only key is deleted once nothing is sealed under it. If the new seal can't be made,
   the phone keeps the P-256 seal and tries again at the next read. iOS 17 to 25 keep the
-  P-256 seal.
+  P-256 seal. (`de7e5b1`)
 - **Invite screens:** they now say only one of you needs to scan, and that if both do, the
   unused chat is erased after 7 days. The old text said both scanning breaks the chat, which
-  build 8 fixed.
+  build 8 fixed. (`de7e5b1`)
+- **README:** what was tested for build 9, the development log through `de7e5b1`, and a note
+  on the `p521` and `ecdsa` advisories below.
+
+### Checked
+- 188 app tests and 2 UI tests. On the Simulator and on an iPhone with iOS 26 or later,
+  installed over build 8: both profiles moved to the post-quantum seal and opened, also after
+  a restart of the phone; a wrong PIN was refused; messages went both ways. Unlocking took
+  about 0.07 seconds from PIN to open profile.
+- All six default light servers on NU8 (branch `42e13092`) at height 3,697,189.
+- RUSTSEC-2026-0662 (`p521` 0.14.0) and RUSTSEC-2026-0675 (`ecdsa` 0.17.0), signing that
+  can leak private keys: not affected. Zignal's own code pins `p521` 0.14.1, the fixed
+  version, with only its `ecdh` feature. The Tor library in the vendored SDK lists `p521`
+  0.13.3 and `ecdsa` 0.16.9, both older than the affected versions.
 
 ## 2026-12-17
 
