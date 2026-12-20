@@ -11,6 +11,28 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-18
+
+### Added
+- **Post-quantum seal on the phone (iOS 26 and later).** The PIN vault and the device key are
+  sealed by two Secure Enclave keys, P-256 and ML-KEM-1024 (CryptoKit's
+  `SecureEnclave.MLKEM1024`), with the same access rule as before (only while the phone is
+  unlocked, this device only, no Face ID prompt). Format 2: an ephemeral P-256 key and an
+  ML-KEM-1024 ciphertext per write; both shared secrets go through HKDF-SHA512 into one
+  AES-GCM key, so breaking either key alone opens nothing. New Keychain items
+  (`pqSealKey`, `pqSealedVault`, `pqSealedFileKey`).
+- **Network > This phone** shows the seal in use: post-quantum, or P-256 with the reason.
+
+### Changed
+- **Phones that already have Zignal move at the next unlock** on iOS 26 and later. Each item
+  is written under the new seal, read back and opened before the older copy is deleted; the
+  P-256-only key is deleted once nothing is sealed under it. If the new seal can't be made,
+  the phone keeps the P-256 seal and tries again at the next read. iOS 17 to 25 keep the
+  P-256 seal.
+- **Invite screens:** they now say only one of you needs to scan, and that if both do, the
+  unused chat is erased after 7 days. The old text said both scanning breaks the chat, which
+  build 8 fixed.
+
 ## 2026-12-17
 
 ### Added
@@ -60,7 +82,8 @@ the same commit.
   old skipped-message keys are erased while the app is open and the chain's time is
   trusted. (`2215a93`)
 - **NU8 is live.** It activated at mainnet block 3,685,000 on December 17, 2026. Tested
-  after activation on an iPhone: syncing, and messages sent and received. The README, the notes for Zcash developers and `ZIGNAL-PATCHES.md` say so.
+  after activation on an iPhone: syncing, and messages sent and received. The README, the
+  notes for Zcash developers and `ZIGNAL-PATCHES.md` say so.
 
 ### Checked
 - 88 core tests, 8 bridge tests (network cut), 176 app tests and 2 UI tests. On one iPhone

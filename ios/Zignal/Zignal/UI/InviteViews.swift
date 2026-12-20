@@ -31,7 +31,7 @@ struct ShowInviteView: View {
                             .background(.white, in: .rect(cornerRadius: 16))
                         Text("On your contact's phone: New chat, then Scan or paste an invite.")
                             .multilineTextAlignment(.center)
-                        Text("Only one of you scans. If you both scan each other's invite, the chat won't work.")
+                        Text("Only one of you needs to scan. If you both do, the chat you don't use is erased after 7 days.")
                             .font(.footnote.weight(.semibold))
                             .multilineTextAlignment(.center)
                         Button(copied ? "Copied" : "Copy invite", systemImage: "doc.on.doc") {
@@ -219,7 +219,7 @@ struct AcceptInviteView: View {
         (cameraReady
          ? "Paste the invite your contact sent you, or point the camera at their invite."
          : "Paste the invite your contact sent you. To scan instead, allow camera access for Zignal in Settings (needs iPhone XS or later).")
-            + " Only one of you scans: if your contact has scanned your invite, don't scan theirs."
+            + " Only one of you needs to scan: if your contact has scanned your invite, you don't need theirs."
     }
 
     private var canSend: Bool {

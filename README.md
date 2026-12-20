@@ -29,6 +29,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 18 | **Post-quantum seal on the phone.** On iOS 26 and later, the PIN vault and the device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024; opening needs both. Phones that have Zignal move at the next unlock; earlier iOS versions keep the P-256 seal. Network shows which seal the phone uses. The invite screens no longer say that both scanning breaks a chat (build 8 fixed that). |
 | Dec 17 | **Build 8 encryption for every new chat.** New invites and chats use P-521 with ML-KEM-1024 (FIPS 203's largest size), SHA-512, and fresh ML-KEM-1024 secrets mixed into the ratchet as the chat goes on, carried in the memos' spare space. Invite keys are made for one invite and erased once it is used or its 7 days end. Chats made before keep working on the earlier protocol; an invite made by an older version is refused with a message to ask for a new one. (`7166f67` `2215a93`) |
 | Dec 17 | **Delete chat.** In Contact info: Delete (erases the chat from this phone and sends nothing) or Delete and inform contact (one memo tells the contact's phone the chat has ended; it then shows it as ended). An old chat can be linked to a new chat with the same person and becomes read-only. The mark is now "Verified in person" and is kept per chat. (`2215a93`) |
 | Dec 17 | **NU8 is live.** It activated at mainnet block 3,685,000 on December 17. Zignal synced past it and sent and received messages after it. (`cb38171`) |
@@ -333,15 +334,18 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 - Your unlock, duress and panic PINs each open one slot in a fixed-size, three-slot vault
   (Argon2id, 64 MiB). Each attempt runs Argon2id once and then tries every slot, so all three
   PINs take the same time and nothing on disk says which slot is which.
-- The vault is stored in the Keychain (this device only, never synced), encrypted to a P-256
-  key in the iPhone's Secure Enclave: ECDH with a fresh ephemeral key, HKDF-SHA256, then
-  AES-GCM. The Secure Enclave key never leaves the chip and works only on this phone, while
-  it's unlocked, for this app. So a copy of the Keychain taken off the phone can't be opened,
-  and the PINs can't be guessed offline from it.
-- An install from before this change seals its vault the first time it opens and its device
-  key at the first unlock, without asking for a PIN. Each old copy is deleted only after the
-  sealed one has been read back and opened. If the seal can't be made, the app keeps using the
-  old copy and tries again the next time it reads it; it doesn't show this yet.
+- The vault is stored in the Keychain (this device only, never synced), encrypted to keys in
+  the iPhone's Secure Enclave. On iOS 26 and later: a P-256 key and an ML-KEM-1024 key, a
+  fresh ephemeral P-256 key and a fresh ML-KEM-1024 encapsulation for every write, both
+  secrets through HKDF-SHA512, then AES-GCM; opening needs both keys. On earlier iOS: the
+  P-256 key alone, with HKDF-SHA256. The Secure Enclave keys never leave the chip and work
+  only on this phone, while it's unlocked, for this app. So a copy of the Keychain taken off
+  the phone can't be opened, and the PINs can't be guessed offline from it.
+- Older copies move to the newest seal without asking for a PIN: plain items from before the
+  seal, and P-256-only items once the phone runs iOS 26. Each old copy is deleted only after
+  the new one has been read back and opened, and the P-256-only key once nothing uses it. If
+  the new seal can't be made, the app keeps the old copy and tries again the next time it
+  reads it. Network > This phone shows which seal the phone uses.
 - 5 wrong PINs are free. Past them, each try waits 30 seconds, doubling up to 1 hour, shown
   as a live countdown. Each try is counted in the Keychain before the PIN is checked, so
   force-quitting the app doesn't reset the count.
@@ -779,8 +783,8 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   Someone examining the phone's files can then see that only the open profile has a wallet.
   Many phones look like that anyway (a profile's wallet only appears once it's opened), but
   next to a decoy wallet created minutes earlier it can suggest a wipe. A fix is planned.
-- **PINs against a forensic copy:** the vault and the device key are sealed by a key in this
-  iPhone's Secure Enclave, so a copy of the Keychain taken off the phone can't be opened
+- **PINs against a forensic copy:** the vault and the device key are sealed by keys in this
+  iPhone's Secure Enclave (P-256 with ML-KEM-1024 on iOS 26 and later), so a copy of the Keychain taken off the phone can't be opened
   anywhere else, and the PINs can't be guessed offline from it. Tools that can run code as
   Zignal on the unlocked phone could still open the seal (see PIN strength). Debug builds on
   a device without a Secure Enclave (some Simulators) keep the sealing key in the Keychain
@@ -805,8 +809,7 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   invite made by a version before build 8 is refused.
 - **Starting a chat:** only one person needs to scan. In build 8, if both scan each other's
   invite, both chats work; the one that isn't used is erased after 7 days. (Before build 8
-  this broke the chat on both phones; the app's invite screens still give that older
-  warning.) An invite used before is refused, and a new invite from an existing contact
+  this broke the chat on both phones.) An invite used before is refused, and a new invite from an existing contact
   asks before a new chat starts. A changed invite can't start a chat: everything in it goes
   into the keys.
 - **A deleted chat:** Delete only erases this phone's copy; the contact keeps theirs and
@@ -849,9 +852,6 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- **Next: post-quantum sealing on the phone.** On iPhones with iOS 26 or later, the key that
-  seals the PIN vault and the device key will also use ML-KEM-1024 in the Secure Enclave,
-  beside today's P-256 key; earlier iOS versions keep today's seal.
 - **Tor library update** past arti 0.44 to a current Arti, as soon as librustzcash builds
   with one (see Security notes).
 - **After NU8:** a Zcash library that reads version 7 transactions, on a current

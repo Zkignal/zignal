@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Keychain storage for the PIN vault, the device key, the Secure Enclave key that seals both,
+/// Keychain storage for the PIN vault, the device key, the Secure Enclave keys that seal both,
 /// and the wrong-PIN counter. The vault and the device key go through `DeviceSecrets`, which
 /// seals them; the wrong-PIN counter is stored as it is.
 ///
@@ -23,6 +23,13 @@ enum Keychain {
         case sealedVault
         /// The device key, sealed by the Secure Enclave key.
         case sealedFileKey
+        /// The handles of the two Secure Enclave keys (P-256 and ML-KEM-1024) that seal the two
+        /// items below, on iOS 26 and later.
+        case pqSealKey
+        /// The PIN vault, sealed by both Secure Enclave keys. Replaces `sealedVault`.
+        case pqSealedVault
+        /// The device key, sealed by both Secure Enclave keys. Replaces `sealedFileKey`.
+        case pqSealedFileKey
         /// The pasteboard's change count after Zignal's last copy, and when that copy expires,
         /// so the next unlock can remove it even after the app was ended (see `Clipboard`).
         case pasteboardMark

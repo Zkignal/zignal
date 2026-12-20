@@ -192,6 +192,7 @@ struct WalletSettingsView: View {
     @State private var servers: [WalletSettings.Server] = []
     @State private var torEnabled = true
     @State private var newServer = ""
+    @State private var seal: DeviceSecrets.SealStatus?
 
     init(session: ProfileSession) {
         self.session = session
@@ -235,6 +236,15 @@ struct WalletSettingsView: View {
                         torEnabled = WalletSettings.standard.torEnabled
                     }
                 }
+                if let seal {
+                    Section {
+                        LabeledContent("Phone seal", value: seal == .postQuantum ? "Post-quantum" : "P-256")
+                    } header: {
+                        Text("This phone")
+                    } footer: {
+                        Text(Self.sealFooter(seal))
+                    }
+                }
             }
             .navigationTitle("Network")
             .navigationBarTitleDisplayMode(.inline)
@@ -253,7 +263,19 @@ struct WalletSettingsView: View {
             .onAppear {
                 servers = session.walletSettings.servers
                 torEnabled = session.walletSettings.torEnabled
+                seal = DeviceSecrets.app.sealStatus()
             }
+        }
+    }
+
+    private static func sealFooter(_ seal: DeviceSecrets.SealStatus) -> String {
+        switch seal {
+        case .postQuantum:
+            return "The PIN vault and this phone's device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024. Opening them needs both."
+        case .classic:
+            return "The PIN vault and this phone's device key are sealed by a P-256 key in the Secure Enclave. The post-quantum seal (P-256 with ML-KEM-1024) is tried again at the next unlock."
+        case .classicNeedsNewerIOS:
+            return "The PIN vault and this phone's device key are sealed by a P-256 key in the Secure Enclave. The post-quantum seal (P-256 with ML-KEM-1024) needs iOS 26 or later."
         }
     }
 }

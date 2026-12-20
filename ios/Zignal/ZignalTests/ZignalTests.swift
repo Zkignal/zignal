@@ -20,11 +20,14 @@ private func fileNames(_ store: ProfileStore) throws -> [String] {
 }
 
 /// Device secrets under a throwaway Keychain service, removed afterwards, so tests never touch
-/// the app's own Keychain items. Where there is a Secure Enclave, they use it.
+/// the app's own Keychain items. Where there is a Secure Enclave, they use it. The P-256-only
+/// seal (iOS 17 to 25) unless `postQuantum` is set.
 private func withTestSecrets(useSecureEnclave: Bool = SecureEnclave.isAvailable,
+                             postQuantum: Bool = false, failPostQuantum: Bool = false,
                              _ body: (DeviceSecrets) throws -> Void) throws {
     let secrets = DeviceSecrets(service: "zignal-tests-\(UUID().uuidString)",
-                                useSecureEnclave: useSecureEnclave)
+                                useSecureEnclave: useSecureEnclave, postQuantum: postQuantum,
+                                failPostQuantum: failPostQuantum)
     defer { try? secrets.removeAll() }
     try body(secrets)
 }
@@ -531,6 +534,240 @@ struct DeviceSecretsTests {
             #expect(try store.load(keys)?.inbox == Data([5]))
             #expect(try Keychain.read(.fileKey, service: secrets.service) == nil)
             #expect(try Keychain.read(.sealedFileKey, service: secrets.service) != nil)
+        }
+    }
+}
+
+/// The post-quantum seal (iOS 26 and later). Each test returns early on an earlier iOS.
+struct PostQuantumSealTests {
+    private static let vaultLabel = Data("zkw/app/sealed-vault/v1".utf8)
+
+    @Test func sealedDataOpensOnlyWithBothKeysAndItsLabel() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let classic = P256.KeyAgreement.PrivateKey()
+        let kem = try MLKEM1024.PrivateKey()
+        let key = DeviceSecrets.PQSealKey.software(classic, kem)
+        let secret = try secureRandom(3176)
+        let sealed = try DeviceSecrets.sealPQ(secret, to: key, label: Self.vaultLabel)
+        #expect(sealed.count == 1 + 65 + 1568 + 12 + secret.count + 16)
+        #expect(sealed.first == 2)
+        #expect(try DeviceSecrets.openPQ(sealed, with: key, label: Self.vaultLabel) == secret)
+        #expect(try DeviceSecrets.sealPQ(secret, to: key, label: Self.vaultLabel) != sealed)
+
+        // A change anywhere: the P-256 key, the ML-KEM-1024 ciphertext (first and last byte),
+        // the encrypted secret, the tag.
+        for index in [1, 65, 66, 66 + 1567, 66 + 1568 + 12, sealed.count - 1] {
+            var tampered = sealed
+            tampered[index] ^= 0x01
+            #expect(throws: (any Error).self) {
+                try DeviceSecrets.openPQ(tampered, with: key, label: Self.vaultLabel)
+            }
+        }
+        #expect(throws: DeviceSecrets.Unreadable.self) {
+            try DeviceSecrets.openPQ(sealed, with: key, label: Data("zkw/app/sealed-file-key/v1".utf8))
+        }
+        // Either key alone is not enough.
+        let otherClassic = DeviceSecrets.PQSealKey.software(P256.KeyAgreement.PrivateKey(), kem)
+        let otherKem = DeviceSecrets.PQSealKey.software(classic, try MLKEM1024.PrivateKey())
+        for wrong in [otherClassic, otherKem] {
+            #expect(throws: DeviceSecrets.Unreadable.self) {
+                try DeviceSecrets.openPQ(sealed, with: wrong, label: Self.vaultLabel)
+            }
+        }
+        #expect(throws: DeviceSecrets.Unreadable.self) {
+            try DeviceSecrets.openPQ(Data(sealed.prefix(1 + 65 + 1568 + 20)), with: key, label: Self.vaultLabel)
+        }
+        // A format 1 item is not opened as format 2.
+        let older = try DeviceSecrets.seal(secret, to: .software(classic), label: Self.vaultLabel)
+        #expect(throws: DeviceSecrets.Unreadable.self) {
+            try DeviceSecrets.openPQ(older, with: key, label: Self.vaultLabel)
+        }
+    }
+
+    @Test func newSecretsAreSealedPostQuantum() throws {
+        guard #available(iOS 26.0, *) else { return }
+        try withTestSecrets(postQuantum: true) { secrets in
+            let vault = try secureRandom(3176)
+            let fileKey = try secureRandom(32)
+            try secrets.write(vault, to: .vault)
+            try secrets.write(fileKey, to: .fileKey)
+            #expect(try secrets.read(.vault) == vault)
+            #expect(try secrets.read(.fileKey) == fileKey)
+            let stored = try #require(try Keychain.read(.pqSealedVault, service: secrets.service))
+            #expect(stored.first == 2)
+            #expect(stored.range(of: vault.prefix(64)) == nil)
+            for item in [Keychain.Item.vault, .fileKey, .sealedVault, .sealedFileKey, .sealKey] {
+                #expect(try Keychain.read(item, service: secrets.service) == nil)
+            }
+            #expect(try Keychain.read(.pqSealKey, service: secrets.service) != nil)
+            #expect(secrets.sealStatus() == .postQuantum)
+        }
+    }
+
+    /// An install from before (P-256 seal, and plain items from before the seal) moves at the
+    /// next read, and the P-256-only key goes once nothing uses it.
+    @Test func olderSealsMoveToThePostQuantumSeal() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = "zignal-tests-\(UUID().uuidString)"
+        let before = DeviceSecrets(service: service, postQuantum: false)
+        let after = DeviceSecrets(service: service, postQuantum: true)
+        defer { try? after.removeAll() }
+        let vault = try secureRandom(3176)
+        let fileKey = try secureRandom(32)
+        try before.write(vault, to: .vault)
+        try Keychain.write(fileKey, to: .fileKey, service: service) // from before the seal
+        #expect(after.sealStatus() == .classic)
+
+        #expect(try after.read(.vault) == vault)
+        #expect(try Keychain.read(.sealedVault, service: service) == nil)
+        #expect(try Keychain.read(.pqSealedVault, service: service) != nil)
+        #expect(try Keychain.read(.sealKey, service: service) == nil) // nothing sealed under it now
+        #expect(try after.read(.fileKey) == fileKey)
+        #expect(try Keychain.read(.fileKey, service: service) == nil)
+        #expect(try Keychain.read(.pqSealedFileKey, service: service) != nil)
+        #expect(after.sealStatus() == .postQuantum)
+        #expect(try after.read(.vault) == vault)
+        #expect(try after.read(.fileKey) == fileKey)
+    }
+
+    @Test func theP256KeyStaysWhileSomethingStillUsesIt() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = "zignal-tests-\(UUID().uuidString)"
+        let before = DeviceSecrets(service: service, postQuantum: false)
+        let after = DeviceSecrets(service: service, postQuantum: true)
+        defer { try? after.removeAll() }
+        let fileKey = try secureRandom(32)
+        try before.write(try secureRandom(3176), to: .vault)
+        try before.write(fileKey, to: .fileKey)
+        try after.write(try secureRandom(3176), to: .vault)
+        #expect(try Keychain.read(.sealKey, service: service) != nil)
+        #expect(after.sealStatus() == .classic)
+        #expect(try after.read(.fileKey) == fileKey)
+        #expect(try Keychain.read(.sealKey, service: service) == nil)
+    }
+
+    /// Where the post-quantum seal can't be made, the P-256 seal keeps working, and no
+    /// post-quantum copy is left that could be read instead.
+    @Test func aPhoneWhereThePostQuantumSealFailsKeepsP256() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = "zignal-tests-\(UUID().uuidString)"
+        let working = DeviceSecrets(service: service, postQuantum: true)
+        let failing = DeviceSecrets(service: service, postQuantum: true, failPostQuantum: true)
+        defer { try? working.removeAll() }
+        let first = try secureRandom(3176)
+        let second = try secureRandom(3176)
+        try working.write(first, to: .vault)
+        try failing.write(second, to: .vault) // falls back
+        #expect(try Keychain.read(.pqSealedVault, service: service) == nil)
+        #expect(try Keychain.read(.sealedVault, service: service) != nil)
+        #expect(try failing.read(.vault) == second)
+        #expect(failing.sealStatus() == .classic)
+        // Tried again later, and it works then.
+        #expect(try working.read(.vault) == second)
+        #expect(try Keychain.read(.sealedVault, service: service) == nil)
+        #expect(working.sealStatus() == .postQuantum)
+    }
+
+    @Test func aMoveCutShortIsFinishedNextTime() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = "zignal-tests-\(UUID().uuidString)"
+        let before = DeviceSecrets(service: service, postQuantum: false)
+        let after = DeviceSecrets(service: service, postQuantum: true)
+        defer { try? after.removeAll() }
+        let vault = try secureRandom(3176)
+        let fileKey = try secureRandom(32)
+        try before.write(vault, to: .vault)
+        try before.write(fileKey, to: .fileKey) // keeps the P-256 key in use below
+        let older = try #require(try Keychain.read(.sealedVault, service: service))
+
+        // Cut short after the new copy was written: both copies are there.
+        #expect(try after.read(.vault) == vault)
+        try Keychain.write(older, to: .sealedVault, service: service)
+        #expect(try after.read(.vault) == vault)
+        #expect(try Keychain.read(.sealedVault, service: service) == nil)
+
+        // Cut short before the new copy could be checked: it doesn't open.
+        try Keychain.write(try secureRandom(1700), to: .pqSealedFileKey, service: service)
+        #expect(try after.read(.fileKey) == fileKey)
+        #expect(try after.read(.fileKey) == fileKey)
+        #expect(try Keychain.read(.sealedFileKey, service: service) == nil)
+        #expect(after.sealStatus() == .postQuantum)
+    }
+
+    /// After a panic wipe the newest vault must win; an older copy from before must never come back.
+    @Test func theNewestCopyWinsOverStaleOnes() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = "zignal-tests-\(UUID().uuidString)"
+        let before = DeviceSecrets(service: service, postQuantum: false)
+        let after = DeviceSecrets(service: service, postQuantum: true)
+        defer { try? after.removeAll() }
+        let stale = try secureRandom(3176)
+        let wiped = try secureRandom(3176)
+        try before.write(stale, to: .vault)
+        let staleSealed = try #require(try Keychain.read(.sealedVault, service: service))
+        try before.write(try secureRandom(32), to: .fileKey)
+        try after.write(wiped, to: .vault)
+        try Keychain.write(staleSealed, to: .sealedVault, service: service)
+        try Keychain.write(stale, to: .vault, service: service)
+        #expect(try after.read(.vault) == wiped)
+        #expect(try Keychain.read(.sealedVault, service: service) == nil)
+        #expect(try Keychain.read(.vault, service: service) == nil)
+    }
+
+    @Test func aPostQuantumItemThatDoesntOpenIsDamaged() throws {
+        guard #available(iOS 26.0, *) else { return }
+        try withTestSecrets(postQuantum: true) { secrets in
+            try secrets.write(try secureRandom(32), to: .fileKey)
+            try Keychain.write(try secureRandom(1700), to: .pqSealedVault, service: secrets.service)
+            #expect(throws: ZignalError.self) { try secrets.read(.vault) }
+        }
+    }
+
+    @Test func noNewPostQuantumKeyWhileSomethingIsSealedUnderIt() throws {
+        guard #available(iOS 26.0, *) else { return }
+        try withTestSecrets(postQuantum: true) { secrets in
+            let vault = try secureRandom(3176)
+            try secrets.write(vault, to: .vault)
+            try Keychain.delete(.pqSealKey, service: secrets.service)
+            #expect(throws: ZignalError.self) { try secrets.read(.vault) }
+            #expect(try Keychain.read(.pqSealKey, service: secrets.service) == nil)
+        }
+    }
+
+    @Test func theKeysComeFromTheSecureEnclaveWhenThereIsOne() throws {
+        guard #available(iOS 26.0, *) else { return }
+        try withTestSecrets(useSecureEnclave: false, postQuantum: true) { secrets in
+            try secrets.write(Data([1, 2, 3]), to: .fileKey)
+            #expect(try secrets.read(.fileKey) == Data([1, 2, 3]))
+            #expect(try Keychain.read(.pqSealKey, service: secrets.service)?.first == 4)
+        }
+        guard SecureEnclave.isAvailable else { return }
+        try withTestSecrets(useSecureEnclave: true, postQuantum: true) { secrets in
+            try secrets.write(Data([1, 2, 3]), to: .fileKey)
+            #expect(try secrets.read(.fileKey) == Data([1, 2, 3]))
+            #expect(try Keychain.read(.pqSealKey, service: secrets.service)?.first == 3)
+        }
+    }
+
+    @Test func removeAllLeavesNothingBehind() throws {
+        guard #available(iOS 26.0, *) else { return }
+        try withTestSecrets(postQuantum: true) { secrets in
+            try secrets.write(try secureRandom(3176), to: .vault)
+            try secrets.write(try secureRandom(32), to: .fileKey)
+            try secrets.removeAll()
+            for item in Keychain.Item.allCases where item != .attempts && item != .pasteboardMark {
+                #expect(try Keychain.read(item, service: secrets.service) == nil)
+            }
+            #expect(try secrets.read(.vault) == nil)
+        }
+    }
+
+    @Test func earlierIOSStaysOnP256() throws {
+        try withTestSecrets(postQuantum: false) { secrets in
+            try secrets.write(try secureRandom(3176), to: .vault)
+            #expect(try Keychain.read(.pqSealedVault, service: secrets.service) == nil)
+            #expect(try Keychain.read(.sealedVault, service: secrets.service) != nil)
+            #expect(secrets.sealStatus() == .classicNeedsNewerIOS)
         }
     }
 }
