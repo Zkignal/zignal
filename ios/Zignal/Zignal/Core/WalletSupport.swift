@@ -601,6 +601,9 @@ enum ZkwMemo {
         var found: [UInt8]?
         for (index, candidate) in memos.enumerated() where opensChat(candidate) {
             let bytes = [UInt8](candidate)
+            // Only memos the core itself reads for this message count: the same protocol version,
+            // and a body length that fits in a memo (zkw-core, `Envelope::decode`: at most 487).
+            guard bytes[3] == done[3], Int(bytes[23]) << 8 | Int(bytes[24]) <= 487 else { continue }
             guard bytes[13] == 0, bytes[14] == done[14], Array(bytes[5..<13]) == Array(done[5..<13]),
                   Array(bytes[15..<23]) == Array(done[15..<23]) else { continue }
             guard found == nil, index <= end else { return nil }

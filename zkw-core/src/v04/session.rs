@@ -277,6 +277,12 @@ impl Session {
 
 /// Starts a chat from an invite. Returns the session and the first message's memos.
 pub fn initiate(me: &Identity, my_addr: &[u8], invite_bytes: &[u8], first_text: &[u8], now: u64, pq: bool) -> Result<(Session, Vec<Vec<u8>>)> {
+    initiate_as(me, my_addr, invite_bytes, K_TEXT, first_text, now, pq)
+}
+
+/// `initiate` with the first message's kind given. A chat always starts with a text; the tests
+/// use other kinds to show that the other side refuses them.
+fn initiate_as(me: &Identity, my_addr: &[u8], invite_bytes: &[u8], first_kind: u8, first_text: &[u8], now: u64, pq: bool) -> Result<(Session, Vec<Vec<u8>>)> {
     let invite = Invite::from_bytes(invite_bytes)?;
     if now.saturating_add(INVITE_SEND_MARGIN_S) > invite.expiry {
         return fail("invite has ended or ends within the hour");
@@ -312,7 +318,7 @@ pub fn initiate(me: &Identity, my_addr: &[u8], invite_bytes: &[u8], first_text: 
     let keys = inv::handshake_kdf(&dh1[..], &dh2[..], &dh3[..], &ss[..], &invite.secret, &th)?;
     let ad = inv::ad(&th, &my_pub, &invite.ik, my_addr, &invite.address)?;
     let mut ratchet = Ratchet::init_initiator(&keys.sk, &invite.otk, &keys.hka, &keys.nhkb, pq)?;
-    let first = ratchet.encrypt(K_TEXT, first_text, &ad, INIT_PREFIX)?;
+    let first = ratchet.encrypt(first_kind, first_text, &ad, INIT_PREFIX)?;
     let mut payload = head;
     payload.extend_from_slice(&enc_id);
     payload.extend_from_slice(&first);
@@ -536,7 +542,11 @@ impl Inbox {
         if kind == T_INIT {
             let id: [u8; INVITE_ID_LEN] = payload.get(..INVITE_ID_LEN)?.try_into().ok()?;
             let rec = self.invites.get(&id)?;
-            let (session, _first_kind, data) = respond(&self.me, rec, &payload, now, self.pq).ok()?;
+            let (session, first_kind, data) = respond(&self.me, rec, &payload, now, self.pq).ok()?;
+            if first_kind != K_TEXT {
+                // A chat starts with a text. Anything else starts none and leaves the invite.
+                return None;
+            }
             self.invites.remove(&id); // one invite, one contact; its keys are gone
             let peer = session.peer_ik.to_vec();
             self.add(session, now);
@@ -638,5 +648,30 @@ impl Inbox {
     pub fn stats(&self) -> String {
         let per: Vec<String> = self.sessions.values().map(|l| l.len().to_string()).collect();
         format!("invites={} contacts={} sessions={}", self.invites.len(), self.sessions.len(), per.join(","))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T0: u64 = 1_800_000_000;
+
+    #[test]
+    fn a_first_message_that_is_not_a_text_starts_no_chat_and_leaves_the_invite() {
+        let mut maker = Inbox::new(Identity::from_seed(&[1; 32]).unwrap(), true);
+        let other = Identity::from_seed(&[2; 32]).unwrap();
+        let invite = maker.create_invite(&[b'a'; 106], T0).unwrap();
+        for kind in [K_CLOSE, K_RECEIPT, K_REACTION, 0x00, 0x55] {
+            let (_, memos) = initiate_as(&other, &[b'b'; 106], &invite, kind, b"x", T0 + 60, true).unwrap();
+            assert!(memos.iter().all(|m| maker.receive(m, T0 + 120).is_none()), "kind {kind:#04x}");
+            assert_eq!((maker.open_invites(), maker.contacts().len()), (1, 0), "kind {kind:#04x}");
+        }
+        // The same invite still starts a chat with a text.
+        let (_, memos) = initiate(&other, &[b'b'; 106], &invite, b"hello", T0 + 60, true).unwrap();
+        let events: Vec<Event> = memos.iter().filter_map(|m| maker.receive(m, T0 + 120)).collect();
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].kind.clone(), events[0].data.clone()), (EventKind::NewSession, b"hello".to_vec()));
+        assert_eq!((maker.open_invites(), maker.contacts().len()), (0, 1));
     }
 }

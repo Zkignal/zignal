@@ -132,6 +132,7 @@ struct DeviceSecrets: Sendable {
     /// Returns nil when there's no such secret.
     func read(_ secret: Secret) throws -> Data? {
         try locked {
+            var leftover = false
             if let pqSealed = try Keychain.read(secret.pqSealedItem, service: service) {
                 do {
                     let opened = try openPQ(pqSealed, as: secret)
@@ -147,10 +148,18 @@ struct DeviceSecrets: Sendable {
                     let sealedCopy = try Keychain.read(secret.sealedItem, service: service)
                     let plainCopy = try Keychain.read(secret.plainItem, service: service)
                     guard sealedCopy != nil || plainCopy != nil else { throw ZignalError.damagedProfile }
+                    leftover = true
                 }
             }
             guard let found = try readClassic(secret) else { return nil }
             let (original, wasPlain) = found
+            if leftover {
+                // The older copy opened, and the post-quantum copy next to it can't be opened by
+                // anything (a damaged item, or its key is gone; a Secure Enclave that only fails
+                // for now throws instead and never gets here). Left in place it would stop a new
+                // post-quantum key from ever being made, and the move below from ever working.
+                try? Keychain.delete(secret.pqSealedItem, service: service)
+            }
             // Move to the newest seal. If that fails, the older copy works as before and the
             // move is tried again next time.
             if postQuantum, (try? movePQ(original, to: secret)) != nil { return original }

@@ -491,6 +491,11 @@ final class ProfileSession {
             errorText = refusal.errorDescription
             return
         }
+        // As in `send`: said up front, before anything is waited for. `transmit` checks it again.
+        guard ContactAddress.isValid(String(decoding: address, as: UTF8.self)) else {
+            errorText = ZignalError.invalidAddress.errorDescription
+            return
+        }
         guard let wallet, wallet.canTransact else {
             errorText = ZignalError.walletNotReady.errorDescription
             return

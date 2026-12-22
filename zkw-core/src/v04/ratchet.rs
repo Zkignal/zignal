@@ -41,6 +41,11 @@ pub const I_EK: u8 = 1;
 pub const I_CT: u8 = 2;
 /// Kind, round, offset, length.
 pub const ITEM_HEAD: usize = 1 + 4 + 2 + 2;
+/// At most this many renewal secrets wait on each side to be mixed in. An honest chat holds one
+/// or two: each is mixed in at the next key step. At the limit, further key pieces are ignored,
+/// so a contact can't make the saved chat grow without end or fill a step with more secrets
+/// than it can take.
+pub const MAX_WAITING_SECRETS: usize = 16;
 
 pub type Key = Zeroizing<[u8; 32]>;
 
@@ -576,6 +581,10 @@ impl Ratchet {
 
     fn on_item(&mut self, item_kind: u8, round: u32, off: usize, data: &[u8]) -> Result<()> {
         if item_kind == I_EK {
+            if self.th_pending.len() >= MAX_WAITING_SECRETS {
+                // Enough of their rounds wait for them to say they mixed them in.
+                return Ok(());
+            }
             if self.th_round.checked_add(1) == Some(round) && self.th_ct.is_some() {
                 // They moved on: they hold our answer for the last round.
                 self.th_round = round;
@@ -596,7 +605,9 @@ impl Ratchet {
                 self.th_sent = 0;
                 self.th_pending.insert(round, ss);
             }
-        } else if round == self.my_round {
+        } else if round == self.my_round && self.my_sent >= KEM_EK && self.my_ready.len() < MAX_WAITING_SECRETS {
+            // An answer can only exist once the whole key has left this phone. Anything earlier
+            // is not an answer to it and is ignored, like every other wrong key piece.
             if let Some(seed) = self.my_seed.clone() {
                 self.my_acked = true;
                 if self.my_ct.put(off, data) && self.my_ct.full() {
@@ -747,5 +758,128 @@ impl Ratchet {
             self.mixes,
             self.skipped.len()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! What a misbehaving contact can do with key pieces of its own making. These need a message
+    //! built by hand, so they sit here; the other ratchet tests are in tests/v04_ratchet.rs.
+    use super::*;
+
+    const AD: &[u8] = b"both identity keys and addresses";
+    const T0: u64 = 1_800_000_000;
+
+    fn pair() -> (Ratchet, Ratchet) {
+        let (sk, hka, nhkb) = ([1u8; 32], [2u8; 32], [3u8; 32]);
+        let b_priv = p::p521_gen();
+        let a = Ratchet::init_initiator(&sk, &p::p521_pub(&b_priv[..]).unwrap(), &hka, &nhkb, true).unwrap();
+        let b = Ratchet::init_responder(&sk, &b_priv[..], &hka, &nhkb, true).unwrap();
+        (a, b)
+    }
+
+    /// What `encrypt_inner` does, with key pieces of the sender's choosing.
+    fn forge(s: &mut Ratchet, items: &[Vec<u8>], data: &[u8]) -> Vec<u8> {
+        let (cks, hks) = (s.cks.clone().unwrap(), s.hks.clone().unwrap());
+        let mut pt = vec![1u8, items.len() as u8];
+        for i in items {
+            pt.extend_from_slice(i);
+        }
+        pt.extend_from_slice(data);
+        let (next_ck, mk) = kdf_ck(&cks[..]);
+        s.cks = Some(next_ck);
+        let nonce = rand_array::<NONCE>();
+        let mut header = Vec::new();
+        header.extend_from_slice(&p::p521_pub(&s.dhs[..]).unwrap());
+        header.extend_from_slice(&s.pn.to_be_bytes());
+        header.extend_from_slice(&s.ns.to_be_bytes());
+        header.extend_from_slice(&s.send_applied.to_be_bytes());
+        let mut wire = nonce.to_vec();
+        wire.extend_from_slice(&aead_seal(&hks[..], &nonce, &header, L_HDR).unwrap());
+        s.ns += 1;
+        let (mkey, mnonce) = msg_keys(&mk[..]).unwrap();
+        let mut full_ad = AD.to_vec();
+        full_ad.extend_from_slice(&wire);
+        wire.extend_from_slice(&aead_seal(&mkey[..], &mnonce, &pt, &full_ad).unwrap());
+        wire
+    }
+
+    fn item(kind: u8, round: u32, body: &[u8]) -> Vec<u8> {
+        let mut i = vec![kind];
+        i.extend_from_slice(&round.to_be_bytes());
+        i.extend_from_slice(&0u16.to_be_bytes());
+        i.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        i.extend_from_slice(body);
+        i
+    }
+
+    #[test]
+    fn answers_to_a_key_that_never_left_this_phone_are_ignored() {
+        let (mut contact, mut me) = pair();
+        assert_eq!(me.my_sent, 0);
+        // 128 messages with two made-up answers each: before the fix this filled 256 waiting
+        // secrets and every message after the next key step failed for good.
+        for n in 0..128u32 {
+            let wire = forge(&mut contact, &[item(I_CT, 0, &[7; KEM_CT]), item(I_CT, 1, &[9; KEM_CT])], b"hi");
+            assert_eq!(me.decrypt(&wire, AD, T0).unwrap(), (1, b"hi".to_vec()), "message {n}");
+        }
+        assert_eq!((me.my_ready.len(), me.my_round, me.my_acked), (0, 0, false));
+        // The chat carries on through the next key step, both ways.
+        let reply = me.encrypt(1, b"reply", AD, 0).unwrap();
+        assert_eq!(contact.decrypt(&reply, AD, T0).unwrap().1, b"reply");
+        let next = contact.encrypt(1, b"after the step", AD, 0).unwrap();
+        assert_eq!(me.decrypt(&next, AD, T0).unwrap().1, b"after the step");
+        let back = me.encrypt(1, b"and back", AD, 0).unwrap();
+        assert_eq!(contact.decrypt(&back, AD, T0).unwrap().1, b"and back");
+    }
+
+    #[test]
+    fn made_up_answers_to_a_key_that_was_sent_stop_at_the_limit() {
+        let (mut contact, mut me) = pair();
+        // The chat is open both ways first.
+        let first = contact.encrypt(1, b"first", AD, 0).unwrap();
+        me.decrypt(&first, AD, T0).unwrap();
+        for round in 0..(MAX_WAITING_SECRETS as u32 + 8) {
+            // I send until my whole key for this round has left; the contact never reads it and
+            // answers with bytes of its own.
+            let mut guard = 0;
+            while me.my_sent < KEM_EK {
+                me.encrypt(1, b"m", AD, 0).unwrap();
+                guard += 1;
+                assert!(guard < 50);
+            }
+            let before = me.my_round;
+            let wire = forge(&mut contact, &[item(I_CT, before, &[round as u8; KEM_CT])], b"x");
+            me.decrypt(&wire, AD, T0).unwrap();
+            if (round as usize) < MAX_WAITING_SECRETS {
+                assert_eq!(me.my_round, before + 1, "round {round} is taken");
+            } else {
+                assert_eq!(me.my_round, before, "round {round} is ignored at the limit");
+            }
+        }
+        assert_eq!(me.my_ready.len(), MAX_WAITING_SECRETS);
+        // The next key step takes them all and my receiving side still works.
+        let mine = me.encrypt(1, b"mine", AD, 0).unwrap();
+        contact.decrypt(&mine, AD, T0).unwrap();
+        let next = contact.encrypt(1, b"after the step", AD, 0).unwrap();
+        assert_eq!(me.decrypt(&next, AD, T0).unwrap().1, b"after the step");
+        assert!(me.my_ready.is_empty());
+    }
+
+    #[test]
+    fn keys_that_are_never_mixed_in_stop_at_the_limit() {
+        let (mut contact, mut me) = pair();
+        for round in 0..300u32 {
+            let (_, ek) = p::kem_gen().unwrap();
+            let wire = forge(&mut contact, &[item(I_EK, round, &ek)], b"k");
+            assert_eq!(me.decrypt(&wire, AD, T0).unwrap().1, b"k");
+        }
+        assert_eq!(me.th_pending.len(), MAX_WAITING_SECRETS);
+        let size = me.to_value().to_string().len();
+        assert!(size < 20_000, "saved chat is {size} bytes");
+        // Text still arrives, and the saved chat loads.
+        let wire = forge(&mut contact, &[], b"still here");
+        assert_eq!(me.decrypt(&wire, AD, T0).unwrap().1, b"still here");
+        assert!(Ratchet::from_value(&me.to_value()).is_ok());
     }
 }

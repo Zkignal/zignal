@@ -268,6 +268,7 @@ HEADER_PT_LEN = P521_PUB + 4 + 4 + 4          # ratchet key, pn, n, applied coun
 ENC_HEADER_LEN = NONCE + HEADER_PT_LEN + TAG  # 107
 I_EK, I_CT = 1, 2                              # "a piece of my key" / "a piece of my answer to your key"
 ITEM_HEAD = 1 + 4 + 2 + 2                      # kind, round, offset, length
+MAX_WAITING_SECRETS = 16                       # renewal secrets waiting on each side; more key pieces are ignored
 
 
 def kdf_rk(rk: bytes, dh_out: bytes, secrets: list[bytes]) -> tuple[bytes, bytes, bytes]:
@@ -539,6 +540,8 @@ class Ratchet:
 
     def _on_item(self, ik: int, rnd: int, off: int, data: bytes) -> None:
         if ik == I_EK:
+            if len(self.th_pending) >= MAX_WAITING_SECRETS:
+                return  # enough of their rounds wait for them to say they mixed them in
             if rnd == self.th_round + 1 and self.th_ct is not None:
                 # they moved on: they hold our answer for the last round
                 self.th_round, self.th_ek, self.th_ct, self.th_cur, self.th_sent = rnd, Asm(), None, 0, 0
@@ -551,7 +554,9 @@ class Ratchet:
                     self.th_ct, ss = kem_encaps(ek)
                     self.th_cur = self.th_sent = 0
                     self.th_pending[rnd] = ss
-        elif rnd == self.my_round and self.my_seed is not None:
+        elif (rnd == self.my_round and self.my_seed is not None and self.my_sent >= KEM_EK
+              and len(self.my_ready) < MAX_WAITING_SECRETS):
+            # an answer can only exist once the whole key has left this phone
             self.my_acked = True
             if self.my_ct.put(off, data) and self.my_ct.full():
                 self.my_ready[rnd] = kem_decaps(self.my_seed, bytes(self.my_ct.buf))
@@ -874,6 +879,8 @@ class Inbox:
                 if rec is None:
                     return None
                 sess, kind, data = respond(self.me, rec, payload, now, self.pq)
+                if kind != K_TEXT:
+                    return None                  # a chat starts with a text; the invite stays
                 del self.invites[payload[:16]]   # one invite, one contact; its keys are gone
                 self._add(sess, now)
                 return Event("new_session", sess.peer_id, data)

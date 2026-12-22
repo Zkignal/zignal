@@ -630,6 +630,28 @@ struct PostQuantumSealTests {
         #expect(try after.read(.fileKey) == fileKey)
     }
 
+    /// A post-quantum copy that nothing can open (here: no key for it exists) next to a P-256
+    /// copy that opens. The P-256 copy is the real one; the leftover must not keep the phone on
+    /// the P-256 seal for good.
+    @Test func aLeftoverPostQuantumCopyDoesntBlockTheMove() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = "zignal-tests-\(UUID().uuidString)"
+        let before = DeviceSecrets(service: service, postQuantum: false)
+        let after = DeviceSecrets(service: service, postQuantum: true)
+        defer { try? after.removeAll() }
+        let vault = try secureRandom(3176)
+        try before.write(vault, to: .vault)
+        try Keychain.write(try secureRandom(1700), to: .pqSealedVault, service: service)
+        #expect(try Keychain.read(.pqSealKey, service: service) == nil)
+
+        #expect(try after.read(.vault) == vault)
+        // The leftover went, a key was made and the vault moved under it.
+        #expect(try Keychain.read(.sealedVault, service: service) == nil)
+        #expect(try Keychain.read(.pqSealKey, service: service) != nil)
+        #expect(after.sealStatus() == .postQuantum)
+        #expect(try after.read(.vault) == vault)
+    }
+
     @Test func theP256KeyStaysWhileSomethingStillUsesIt() throws {
         guard #available(iOS 26.0, *) else { return }
         let service = "zignal-tests-\(UUID().uuidString)"
@@ -1382,6 +1404,25 @@ struct InviteNameTests {
         // A name can only be given to an invite made since this unlock: anything else is ignored.
         session.nameInvite("zignal:AAAA", "Nobody")
         #expect(try store.load(keys)?.inviteNames == waiting)
+    }
+
+    /// The core reads only memos of the message's own protocol version whose body length fits in
+    /// a memo. A first part it can't read must not count as a second first part, or the name
+    /// would be dropped for a message the core accepted.
+    @Test func firstPartsTheCoreCantReadDontCount() {
+        let realID = [UInt8](1...16)
+        let first = initMemo(messageID: 1, chunk: 0, of: 2, body: realID + [9, 9])
+        let last = initMemo(messageID: 1, chunk: 1, of: 2, body: [8, 8, 8])
+        let fake = [UInt8](initMemo(messageID: 1, chunk: 0, of: 2, body: [UInt8](repeating: 0xAB, count: 16) + [9, 9]))
+        var otherVersion = fake
+        otherVersion[3] = 0x03
+        var tooLong = fake
+        tooLong[23] = 0x01
+        tooLong[24] = 0xE8 // 488: one more than a memo holds
+        #expect(ZkwMemo.inviteID(opening: last, among: [Data(otherVersion), first, last]) == Data(realID))
+        #expect(ZkwMemo.inviteID(opening: last, among: [Data(tooLong), first, last]) == Data(realID))
+        // Unchanged, it is a second first part and no name is given.
+        #expect(ZkwMemo.inviteID(opening: last, among: [Data(fake), first, last]) == nil)
     }
 
     /// Someone holding two of this phone's invites could put a first part naming one invite in
