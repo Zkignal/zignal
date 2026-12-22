@@ -155,20 +155,23 @@ lto = true
 # NU8: the crates now come from Zignal's public copy of librustzcash, where that commit
 # carries three changes from upstream `main` (the NU8 upgrade, its Testnet height and its
 # Mainnet height, block 3,685,000) and a notice file. See ZIGNAL-PATCHES.md.
-equihash = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-f4jumble = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-pczt = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_address = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_client_backend = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_client_sqlite = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_encoding = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_keys = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_pool_migration = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_primitives = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_proofs = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_protocol = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zcash_transparent = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
-zip321 = { git = "https://github.com/Zkignal/librustzcash", rev = "3ac18fdb130cc86ee57b670d55ee57d7dcb0f46f" }
+# Fee: the pins moved to that copy's branch `zignal/fee-on-zcb-0.25.0`, which adds three
+# more changes from upstream `main` so the wallet pays the standard fee in force since
+# Mainnet block 3,590,000 (ZIP 2009: 1,000 zatoshis per action). See ZIGNAL-PATCHES.md.
+equihash = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+f4jumble = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+pczt = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_address = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_client_backend = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_client_sqlite = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_encoding = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_keys = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_pool_migration = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_primitives = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_proofs = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_protocol = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zcash_transparent = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
+zip321 = { git = "https://github.com/Zkignal/librustzcash", rev = "2dd93ebf73a9eed0869db568d226bd4496483c68" }
 
 # Reinstate together with the voting dependencies above:
 # zcash_voting = { git = "https://github.com/valargroup/zcash_voting.git", rev = "e53e74487d31ad0f5713580fb2f0222b53ae9db8" }

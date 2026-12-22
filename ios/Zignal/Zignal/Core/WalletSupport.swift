@@ -901,10 +901,15 @@ enum PrepareSplit {
     /// The smallest note worth making: room for a few messages' fees.
     static let minimumNote: Int64 = 20_000
 
-    /// ZIP 317 fee: 5,000 zatoshis per logical action, at least 2. In one shielded pool the
+    /// The standard fee per logical action: 1,000 zatoshis on mainnet since block 3,590,000
+    /// (ZIP 2009; 5,000 before). The wallet library sets the real fee of every transaction;
+    /// this is the app's own arithmetic, for splitting and for its texts.
+    static let feePerAction: Int64 = 1_000
+
+    /// ZIP 317 fee: `feePerAction` per logical action, at least 2. In one shielded pool the
     /// actions are the larger of the spends and the outputs (change included).
     static func fee(spends: Int, outputs: Int) -> Int64 {
-        5_000 * Int64(max(2, spends, outputs))
+        feePerAction * Int64(max(2, spends, outputs))
     }
 
     /// Smallest spendable balance that splits into `count` notes from a single spend.

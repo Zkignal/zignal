@@ -61,7 +61,7 @@ struct WalletSection: View {
             } header: {
                 Text("Wallet")
             } footer: {
-                Text("Each message is one shielded Zcash transaction and costs about 0.0001 ZEC in network fees. \"Prepare\" splits your balance into a few notes, once, so several messages can go out in a row.")
+                Text("Each message is one shielded Zcash transaction and costs about 0.00002 ZEC in network fees. \"Prepare\" splits your balance into a few notes, once, so several messages can go out in a row.")
             }
         }
     }

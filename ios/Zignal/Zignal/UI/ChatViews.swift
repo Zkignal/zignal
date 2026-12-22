@@ -293,8 +293,8 @@ struct ConversationView: View {
 
     private var isDemo: Bool { session.contact(peer)?.isDemo == true }
 
-    /// The network fee for a one-memo message (ZIP-317: two actions at 5,000 zatoshis).
-    private static let smallestFee: Int64 = 10_000
+    /// The network fee for a one-memo message (ZIP-317: two actions at 1,000 zatoshis).
+    private static let smallestFee: Int64 = 2_000
 
     private var canSend: Bool {
         guard session.contact(peer) != nil, session.chatStatus(peer) == .open, !tooLong,
@@ -318,7 +318,7 @@ struct ConversationView: View {
         if wallet.spendable < Self.smallestFee {
             return wallet.pending > 0
                 ? "Waiting for ZEC to confirm before the next message can go out."
-                : "Add funds to send: each message costs about 0.0001 ZEC."
+                : "Add funds to send: each message costs about 0.00002 ZEC."
         }
         return nil
     }

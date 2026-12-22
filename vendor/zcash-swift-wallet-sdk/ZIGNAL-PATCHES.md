@@ -146,6 +146,27 @@ the versions used here have no NU8.
   synced past NU8's activation on mainnet (block 3,685,000), and sending and receiving
   worked after it.
 
+## Fee: 1,000 zatoshis per action (after the Zecathon submission)
+
+**Problem.** Since Mainnet block 3,590,000 (November 19, 2026) the standard fee is 1,000
+zatoshis per logical action instead of 5,000 (ZIP 2009, a revision of ZIP 317). The pinned
+crates still charged 5,000: five times the fee, and an amount that sets a wallet's
+transactions apart from those of wallets that follow the new fee. Upstream made the change on
+`main` (pull request 3283, released in `zcash_client_backend` 0.26.0), not on the 0.25.0
+line.
+
+**Change.** The 14 librustzcash crates come from commit
+`2dd93ebf73a9eed0869db568d226bd4496483c68`, branch `zignal/fee-on-zcb-0.25.0` of
+https://github.com/Zkignal/librustzcash: the NU8 commit above plus three backports
+(`9435e486`, `f2b0cb1c`, `46de660d`) and the notice file. The standard fee rule follows the
+ZIP 2009 schedule; change and dust handling follow it; the wallet database counts a note as
+too small to spend by the fee at the height it would be spent at. Each commit message there
+says what was taken and what was left out. Not taken: the pool-migration part of that pull
+request (this build leaves that crate out) and upstream's new wallet tests.
+
+Files: `Cargo.toml`, `Cargo.lock` and this file. No Swift or Rust source of the SDK changes.
+Not on the `nu7` branch.
+
 ## Fix: `stop()` could be undone by the SDK itself
 
 **Problem.** If `SDKSynchronizer.stop()` lands while a sync is running, cancelling the running

@@ -2180,27 +2180,34 @@ struct ChatReadinessTests {
     }
 
     @Test func tooLittleToSplitNamesTheMinimum() {
-        #expect(ChatReadiness.assess(spendable: 50_000, pending: 0, preparedNoteValue: nil) == .notEnough(minimum: 125_000))
+        #expect(ChatReadiness.assess(spendable: 50_000, pending: 0, preparedNoteValue: nil) == .notEnough(minimum: 105_000))
     }
 }
 
 struct PrepareSplitTests {
     @Test func feeCountsTheLargerOfSpendsAndOutputs() {
-        #expect(PrepareSplit.fee(spends: 1, outputs: 1) == 10_000)
-        #expect(PrepareSplit.fee(spends: 1, outputs: 5) == 25_000)
-        // The Oct 27 split that spent 11 notes into 10 cost 55,000 zatoshis.
-        #expect(PrepareSplit.fee(spends: 11, outputs: 10) == 55_000)
+        #expect(PrepareSplit.fee(spends: 1, outputs: 1) == 2_000)
+        #expect(PrepareSplit.fee(spends: 1, outputs: 5) == 5_000)
+        // The Oct 27 split that spent 11 notes into 10 cost 55,000 zatoshis at 5,000 per action.
+        #expect(PrepareSplit.fee(spends: 11, outputs: 10) == 11_000)
+    }
+
+    @Test func theFeeIsZip2009s() {
+        // 1,000 zatoshis per action since mainnet block 3,590,000; a one-memo message is two.
+        #expect(PrepareSplit.feePerAction == 1_000)
+        #expect(PrepareSplit.fee(spends: 1, outputs: 2) == 2_000)
+        #expect(PaymentRequest.zec(PrepareSplit.fee(spends: 1, outputs: 2)) == "0.00002")
     }
 
     @Test func changeIsAtLeastAsLargeAsEachNote() {
-        let each = PrepareSplit.noteValue(spendable: 900_000, count: 5, fee: 25_000)
-        #expect(each == 175_000)
-        #expect(900_000 - 4 * each - 25_000 >= each)
+        let each = PrepareSplit.noteValue(spendable: 900_000, count: 5, fee: 5_000)
+        #expect(each == 179_000)
+        #expect(900_000 - 4 * each - 5_000 >= each)
     }
 
     @Test func minimumCoversNotesAndFee() {
-        #expect(PrepareSplit.minimum(count: 5) == 125_000)
-        #expect(PrepareSplit.minimum(count: 10) == 250_000)
+        #expect(PrepareSplit.minimum(count: 5) == 105_000)
+        #expect(PrepareSplit.minimum(count: 10) == 210_000)
     }
 }
 
