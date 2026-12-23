@@ -35,6 +35,10 @@ the same commit.
   message nobody can read. (`0519392`)
 - Two texts still showed the earlier fee: a first message's fee, and what a few hundred
   messages cost. (`0519392`)
+- **Every question before something that can't be undone shows a Cancel button.** iOS 26
+  and later left it out of the boxes that ask before sending postage, starting a chat over,
+  deleting a chat and linking an older one; only a tap outside the box cancelled. They are
+  alerts now, with the same words.
 
 ### Changed
 - **README and PRIVACY:** the new fee, postage and who can see it, what the wallet databases

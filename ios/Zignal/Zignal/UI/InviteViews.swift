@@ -215,15 +215,14 @@ struct AcceptInviteView: View {
                 }
             }
             .interactiveDismissDisabled(sending)
-            .confirmationDialog("Start the chat with \(replacing ?? "this contact") over?",
-                                isPresented: $confirmReplace, titleVisibility: .visible) {
+            // Alerts, not confirmation dialogs: iOS 26 and later leave a dialog's Cancel button out.
+            .alert("Start the chat with \(replacing ?? "this contact") over?", isPresented: $confirmReplace) {
                 Button("Start over", role: .destructive) { send() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Only if they made this invite just now. If it's the invite you scanned before, cancel: an invite works only once.")
             }
-            .confirmationDialog("Send \(askedAmount) as postage?",
-                                isPresented: $confirmPostage, titleVisibility: .visible) {
+            .alert("Send \(askedAmount) as postage?", isPresented: $confirmPostage) {
                 Button("Send with postage") { send(postage: askedPostage) }
                 Button("Cancel", role: .cancel) {}
             } message: {

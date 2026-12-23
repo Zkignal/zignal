@@ -222,7 +222,8 @@ struct ConversationView: View {
             // A deleted chat leaves the screen with its Contact info.
             ContactInfoView(session: session, peer: peer) { dismiss() }
         }
-        .confirmationDialog("Delete this chat?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        // An alert, not a confirmation dialog: iOS 26 and later leave a dialog's Cancel button out.
+        .alert("Delete this chat?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
                 Task { if await session.deleteChat(peer, inform: false) { dismiss() } }
             }
@@ -463,7 +464,8 @@ struct ContactInfoView: View {
                 }
             }
             .onAppear { name = session.contact(peer)?.name ?? "" }
-            .confirmationDialog("Delete this chat?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            // Alerts for the same reason as in `ConversationView`: a dialog's Cancel button can be left out.
+            .alert("Delete this chat?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { delete(inform: false) }
                 if !isDemo && status == .open {
                     Button("Delete and inform contact", role: .destructive) { delete(inform: true) }
@@ -474,16 +476,16 @@ struct ContactInfoView: View {
                      ? "Its messages and keys are erased from this phone. Nothing is sent."
                      : "Delete: erased from this phone, nothing is sent, and what your contact sends later isn't read.\nDelete and inform contact: one last message tells their phone the chat has ended.")
             }
-            .confirmationDialog("Same person as \(linkTo?.name ?? "this chat")?", isPresented: Binding(
+            .alert("Same person as \(linkTo?.name ?? "this chat")?", isPresented: Binding(
                 get: { linkTo != nil }, set: { if !$0 { linkTo = nil } }
-            ), titleVisibility: .visible) {
+            ), presenting: linkTo) { old in
                 Button("Link the chats") {
-                    if let old = linkTo { session.linkChat(old: old.id, to: peer) }
+                    session.linkChat(old: old.id, to: peer)
                     linkTo = nil
                     name = session.contact(peer)?.name ?? name
                 }
                 Button("Cancel", role: .cancel) { linkTo = nil }
-            } message: {
+            } message: { _ in
                 Text("Only if this new chat is with the person from that older chat. The older chat becomes read-only and this one takes its name. Verify this chat's safety number again: it has its own.")
             }
         }
