@@ -132,6 +132,14 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     /// (`SendAgain.needsNewMessage`). Nil for a chat's first message, for received messages and
     /// in files saved before this existed.
     var taggedAt: UInt64?
+    /// Zatoshis of postage with this message (`Postage`): what goes out with a chat's first
+    /// message, or what arrived with it. Kept so that sending it again sends the same amount.
+    /// Nil for every other message, and in files saved before this existed.
+    var postage: Int64?
+    /// For a chat's first message going out: the chain's time, in seconds, at which its invite
+    /// ends. After that the contact's phone can't read it, so it isn't sent again
+    /// (`ProfileSession.retry`). Nil otherwise, and in files saved before this existed.
+    var inviteExpires: UInt64?
 
     static func outgoing(_ text: String, to peer: Data, memos: Int) -> ChatMessage {
         ChatMessage(id: UUID(), peer: peer, outgoing: true, text: text, date: Date(),

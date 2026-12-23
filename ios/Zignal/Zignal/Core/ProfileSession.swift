@@ -553,6 +553,12 @@ final class ProfileSession {
         }
         guard !isClosed, let current = messages.first(where: { $0.id == id }), current.status == .failed,
               let saved = current.pendingMemos, let first = saved.first else { return }
+        // A chat's first message can't be read once its invite has ended (the same hour's margin
+        // as in `acceptInvite`): sending it again would pay its fee, and its postage, for nothing.
+        if let expires = current.inviteExpires, now &+ 3_600 > expires {
+            errorText = ZignalError.inviteExpired.errorDescription
+            return
+        }
         var outgoing = saved
         if SendAgain.needsNewMessage(firstMemo: first, taggedAt: current.taggedAt, now: now) {
             do {
@@ -593,7 +599,11 @@ final class ProfileSession {
             // into a payment request, so it must be a plain shielded address and nothing else
             // (no extra request parameters), with the right checksum and an Orchard receiver.
             guard ContactAddress.isValid(text) else { throw ZignalError.invalidAddress }
-            let txid = try await wallet.send(memos: memos, to: text)
+            // The postage saved with this very message, if any: the first try and every later
+            // one send the same amount (`Postage`).
+            let total = messages.first(where: { $0.id == id })?.postage
+            let postage = try total.map { try Postage.amounts(total: $0, memos: memos.count) }
+            let txid = try await wallet.send(memos: memos, to: text, postage: postage)
             updateMessage(id) {
                 $0.status = .sent
                 $0.txid = txid
@@ -720,26 +730,28 @@ final class ProfileSession {
                 }
                 // A chat's first message before anything else, so a second message sent right
                 // after it is readable in the same pass, whatever order the wallet lists them in.
-                let order = IncomingReading.order(incoming.map { $0.memos })
+                let order = IncomingReading.order(incoming.map { $0.outputs.map { $0.memo } })
                 for index in order {
                     let item = incoming[index]
                     guard !processedTransactions.contains(item.txid) else { continue }
+                    let memos = item.outputs.map { $0.memo }
                     // Read at the time it was sent, not now: the core matches each message to
                     // its chat by a tag that changes daily, so a message read days later
                     // would otherwise be dropped.
                     var read = false
-                    for memo in item.memos {
+                    for memo in memos {
                         if let event = try inbox.receive(memo: memo, now: item.time) {
                             handle(event, at: Date(timeIntervalSince1970: TimeInterval(item.time)),
-                                   invite: ZkwMemo.inviteID(opening: memo, among: item.memos),
-                                   memos: ZkwMemo.parts(memo) ?? 0)
+                                   invite: ZkwMemo.inviteID(opening: memo, among: memos),
+                                   memos: ZkwMemo.parts(memo) ?? 0,
+                                   postage: Postage.received(opening: memo, among: item.outputs))
                             read = true
                         }
                     }
                     // A transaction with zkw memos that can't be read yet may be a message whose
                     // chat hasn't been opened yet. It is read again on later passes instead of
                     // being set aside (see `IncomingReading`).
-                    guard IncomingReading.isDone(read: read, complete: snapshot.complete, memos: item.memos,
+                    guard IncomingReading.isDone(read: read, complete: snapshot.complete, memos: memos,
                                                  sentAt: item.time, now: now) else { continue }
                     processedTransactions.append(item.txid)
                     changed = true
@@ -865,12 +877,21 @@ final class ProfileSession {
         return .new
     }
 
+    /// Whether postage can go with the first message this invite starts: only to someone who
+    /// isn't a contact yet, so once per contact. A contact who ended the chat is still one.
+    func canAddPostage(_ invite: Data) -> Bool {
+        guard let inviter = InviteCode.inviterID(invite), contact(inviter) == nil else { return false }
+        return (try? checkInvite(invite)) == .new
+    }
+
     /// Starts a chat from a contact's invite and sends the first message. Returns the contact.
     /// An invite from an existing contact starts that chat over only with `replacing` (the
     /// screen asks first); an invite this profile accepted before is always refused.
     /// `name`: what to call a new contact, instead of "New contact". It stays on this phone.
+    /// `postage`: how many messages of postage the user chose and confirmed (`Postage.sizes`);
+    /// nil for none. Refused for anyone who is already a contact.
     func acceptInvite(_ code: String, firstText: String, name: String = "",
-                      replacing: Bool = false) async -> Data? {
+                      replacing: Bool = false, postage: Int? = nil) async -> Data? {
         let text = firstText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isClosed, !text.isEmpty else { return nil }
         guard let wallet, wallet.canTransact else {
@@ -878,6 +899,7 @@ final class ProfileSession {
             return nil
         }
         do {
+            guard !InviteCode.asksForZec(code) else { throw ZignalError.codeAsksForZec }
             guard let invite = InviteCode.decode(code), let inviter = InviteCode.inviterID(invite) else {
                 throw ZignalError.invalidInvite
             }
@@ -896,9 +918,22 @@ final class ProfileSession {
             guard let expiry = (try? inviteInfo(invite: invite))?.expiry, now &+ 3_600 <= expiry else {
                 throw ZignalError.inviteExpired
             }
+            // Also after the waits: nothing below waits until the message is saved.
+            if let postage {
+                guard !replacing, canAddPostage(invite), Postage.sizes.contains(postage) else {
+                    throw ZignalError.postageRefused
+                }
+            }
             let before = try inboxBefore()
             let out = try inbox.startFromInvite(invite: invite, myAddress: Data(address.utf8), firstText: text,
                                                 now: now)
+            // Checked with the message's real number of memos and the balance as it is now, not as
+            // it was when the amount was picked. Nothing is saved or sent yet.
+            if let postage, !Postage.isCovered(messages: postage, keeping: 10, spendable: wallet.spendable,
+                                               memos: out.memos.count) {
+                rollBack(to: before)
+                throw ZignalError.postageNotCovered
+            }
             let isNew = contact(inviter) == nil
             let previousContacts = contacts
             if isNew {
@@ -918,6 +953,8 @@ final class ProfileSession {
             var message = ChatMessage.outgoing(text, to: inviter, memos: out.memos.count)
             message.status = .sending
             message.pendingMemos = out.memos
+            message.postage = postage.map { Postage.total(messages: $0) }
+            message.inviteExpires = expiry
             do {
                 try commitOutgoing(message)
             } catch {
@@ -1013,7 +1050,9 @@ final class ProfileSession {
     /// `date`: when the message was sent, as far as we know (its block time). `invite`: the ID
     /// of the invite the message answers, when it is a chat's first (`ZkwMemo.inviteID`).
     /// `memos`: how many memos the message came in (`ZkwMemo.parts`), 0 when not known.
-    private func handle(_ event: ZkwEvent, at date: Date = Date(), invite: Data? = nil, memos: Int = 0) {
+    /// `postage`: zatoshis that came with a chat's first message (`Postage.received`).
+    private func handle(_ event: ZkwEvent, at date: Date = Date(), invite: Data? = nil, memos: Int = 0,
+                        postage: Int64? = nil) {
         switch event {
         case .newSession(let peer, let text), .message(let peer, let text):
             // A chat opened from one of this profile's invites takes the name typed for that
@@ -1030,6 +1069,7 @@ final class ProfileSession {
                 contacts[i].verified = false
             }
             var message = ChatMessage.incoming(text, from: peer, date: date, memos: memos)
+            if case .newSession = event { message.postage = postage }
             // New until its chat has been on screen (see `chatOpened`).
             if openChat != peer { message.unread = true }
             messages.append(message)

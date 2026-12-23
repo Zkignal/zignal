@@ -1153,6 +1153,175 @@ struct PaymentRequestTests {
     }
 }
 
+/// Postage: ZEC for a new contact with a chat's first message (`Postage`).
+@MainActor
+struct PostageTests {
+    /// A real first message from the core, and the inbox it is for.
+    private func firstMessage(_ text: String) throws -> (memos: [Data], to: ZkwInbox) {
+        let sam = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        let me = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        let invite = try sam.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow())
+        let out = try me.startFromInvite(invite: invite, myAddress: Data(sampleAddress.utf8),
+                                         firstText: text, now: unixNow())
+        return (out.memos, sam)
+    }
+
+    @Test func amountsAreFiveEqualNotes() throws {
+        #expect(Postage.messageFee == 2_000)
+        #expect(Postage.sizes.map { Postage.total(messages: $0) } == [20_000, 50_000, 100_000])
+        #expect(try Postage.amounts(total: 20_000, memos: 5) == [4_000, 4_000, 4_000, 4_000, 4_000])
+        #expect(try Postage.amounts(total: 50_000, memos: 7) == [10_000, 10_000, 10_000, 10_000, 10_000, 0, 0])
+        #expect(try Postage.amounts(total: 100_000, memos: 5).reduce(0, +) == 100_000)
+        #expect(try Postage.amounts(total: nil, memos: 3) == [0, 0, 0])
+        #expect(try Postage.amounts(total: Postage.hardCap, memos: 5).reduce(0, +) == 1_000_000)
+        // Over the cap, nothing, negative, uneven, or too few memos: refused, never trimmed.
+        for (total, memos) in [(1_000_005, 5), (0, 5), (-20_000, 5), (20_001, 5), (20_000, 4)] as [(Int64, Int)] {
+            #expect(throws: ZignalError.self) { try Postage.amounts(total: total, memos: memos) }
+        }
+    }
+
+    @Test func theWalletRefusesMoreThanTheCapAndAnythingButAFirstMessage() throws {
+        let first = try firstMessage("hi").memos
+        #expect(first.count == 5)
+        #expect(Postage.isAllowed([4_000, 4_000, 4_000, 4_000, 4_000], for: first))
+        #expect(Postage.isAllowed([200_000, 200_000, 200_000, 200_000, 200_000], for: first))
+        #expect(!Postage.isAllowed([200_000, 200_000, 200_000, 200_000, 200_001], for: first))
+        #expect(!Postage.isAllowed([1_000_001, 0, 0, 0, 0], for: first))
+        #expect(!Postage.isAllowed([.max, .max, 0, 0, 0], for: first))
+        #expect(!Postage.isAllowed([-1, 1, 0, 0, 0], for: first))
+        #expect(!Postage.isAllowed([4_000], for: first))
+        #expect(!Postage.isAllowed([4_000, 0, 0, 0, 0, 0], for: first))
+        // An ordinary message can't carry any.
+        var ordinary = Data(repeating: 0, count: 512)
+        ordinary.replaceSubrange(0..<5, with: [0xFF, 0x5A, 0x57, 0x03, 0x10])
+        #expect(!Postage.isAllowed([1], for: [ordinary]))
+        #expect(Postage.isAllowed([0], for: [ordinary]))
+        #expect(!Postage.isAllowed([1, 0], for: [first[0], ordinary]))
+    }
+
+    @Test func itSitsOnTheFirstMessagesOwnMemos() {
+        let memo = Data([0xFF]) + Data(repeating: 0xA5, count: 511)
+        let text = Base64URL.encode(memo)
+        #expect(PaymentRequest.memos([memo, memo], amounts: [4_000, 0], to: sampleAddress)
+            == "zcash:?address=\(sampleAddress)&amount=0.00004&memo=\(text)"
+            + "&address.1=\(sampleAddress)&amount.1=0&memo.1=\(text)")
+        // Without amounts, the request is the same as an ordinary message's.
+        #expect(PaymentRequest.memos([memo, memo], amounts: [0, 0], to: sampleAddress)
+            == PaymentRequest.memos([memo, memo], to: sampleAddress))
+        #expect(Postage.firstMessageFee(memos: 5) == 6_000)
+    }
+
+    @Test func theMemoCountMatchesTheCore() throws {
+        for bytes in [1, 318, 319, 805, 806, 1_292, 1_293, ProfileSession.maxTextBytes] {
+            let memos = try firstMessage(String(repeating: "x", count: bytes)).memos
+            #expect(Postage.firstMessageMemos(textBytes: bytes) == memos.count, "\(bytes) bytes")
+        }
+    }
+
+    @Test func theSizeOfferedDependsOnWhatTheSenderKeeps() {
+        // 6,000 for the first message, 50,000 for 25 messages, 50,000 kept.
+        #expect(Postage.preselected(spendable: 106_000, memos: 5) == 25)
+        #expect(Postage.preselected(spendable: 105_999, memos: 5) == 10)
+        // 6,000 + 20,000 + 20,000 kept.
+        #expect(Postage.preselected(spendable: 46_000, memos: 5) == 10)
+        #expect(Postage.offered(spendable: 46_000, memos: 5) == [10])
+        #expect(Postage.preselected(spendable: 45_999, memos: 5) == nil)
+        #expect(Postage.offered(spendable: 45_999, memos: 5).isEmpty)
+        #expect(Postage.offered(spendable: 0, memos: 5).isEmpty)
+        // 50 is offered but never picked by itself.
+        #expect(Postage.offered(spendable: 126_000, memos: 5) == [10, 25, 50])
+        #expect(Postage.preselected(spendable: 100_000_000, memos: 5) == 25)
+        // A longer first message costs more.
+        #expect(Postage.offered(spendable: 46_000, memos: 6).isEmpty)
+    }
+
+    @Test func whatArrivedIsReadFromTheOutputsAndNotFromTheMessage() throws {
+        let first = try firstMessage("hi").memos
+        let other = try firstMessage("someone else's").memos
+        let last = try #require(first.last)
+        func outputs(_ values: [Int64]) -> [(memo: Data, value: Int64)] {
+            zip(first, values).map { (memo: $0.0, value: $0.1) }
+        }
+        #expect(Postage.received(opening: last, among: outputs([10_000, 10_000, 10_000, 10_000, 10_000])) == 50_000)
+        #expect(Postage.received(opening: last, among: outputs([0, 0, 0, 0, 0])) == nil)
+        // Notes that cost as much to spend as they hold don't count.
+        #expect(Postage.received(opening: last, among: outputs([1_000, 1_000, 1_000, 1_000, 1_000])) == nil)
+        #expect(Postage.received(opening: last, among: outputs([1_999, 0, 0, 0, 0])) == nil)
+        // Only this message's own outputs.
+        #expect(Postage.received(opening: last, among: outputs([4_000, 0, 0, 0, 0])
+            + [(memo: other[0], value: 900_000)]) == 4_000)
+        #expect(Postage.received(opening: last, among: outputs([.max, .max, 0, 0, 0])) == .max)
+        // Not a chat's first message: never.
+        var ordinary = Data(repeating: 0, count: 512)
+        ordinary.replaceSubrange(0..<5, with: [0xFF, 0x5A, 0x57, 0x03, 0x10])
+        #expect(Postage.received(opening: ordinary, among: [(memo: ordinary, value: 50_000)]) == nil)
+    }
+
+    @Test func outputsKeepTheirValues() throws {
+        let bytes = [UInt8]("ZW".utf8)
+        let found = try #require(IncomingMemos.withValues(from: [
+            WalletOutput(fromUs: false, isChange: false, isShielded: true, memo: .binary(bytes), value: 4_000),
+            WalletOutput(fromUs: false, isChange: false, isShielded: true, memo: .binary(bytes), value: -5),
+            WalletOutput(fromUs: false, isChange: false, isShielded: true, memo: .other, value: 9_000),
+            WalletOutput(fromUs: true, isChange: false, isShielded: true, memo: .binary(bytes), value: 9_000),
+        ]))
+        #expect(found.map { $0.value } == [4_000, 0])
+    }
+
+    @Test func codesThatAskForZecAreRefusedAndNamed() throws {
+        let sam = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        let code = InviteCode.encode(try sam.createInvite(myAddress: Data(sampleAddress.utf8), now: unixNow()))
+        #expect(!InviteCode.asksForZec(code))
+        #expect(!InviteCode.asksForZec("ZIGNAL:" + code.dropFirst(InviteCode.prefix.count)))
+        #expect(!InviteCode.asksForZec("hello"))
+        for asking in ["zcash:\(sampleAddress)", "ZCASH:\(sampleAddress)?amount=1", " zca sh:\(sampleAddress)",
+                       code + "?amount=0.5", code + "&amount.1=0.5", code + "?postage", "zcash%3A\(sampleAddress)",
+                       "https://example.com/?to=\(sampleAddress)&amount=2"] {
+            #expect(InviteCode.asksForZec(asking), "\(asking.prefix(30))")
+            #expect(InviteCode.decode(asking) == nil)
+        }
+        #expect(ZignalError.codeAsksForZec.errorDescription?.hasPrefix("This code asks for ZEC.") == true)
+    }
+
+    @Test func onlySomeoneNewCanGetPostage() async throws {
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        let sam = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        let stranger = try ZkwInbox(seed: secureRandom(32), now: unixNow())
+        var data = try ProfileSession.emptyData(keys: keys)
+        data.contacts = [Contact(id: try sam.myId(), name: "Sam", added: Date())]
+        let store = try makeTempStore()
+        try store.reset(with: [(data, keys)])
+        let session = try await ProfileSession.open(keys: keys, store: store)
+        let address = Data(sampleAddress.utf8)
+        #expect(session.canAddPostage(try stranger.createInvite(myAddress: address, now: unixNow())))
+        #expect(!session.canAddPostage(try sam.createInvite(myAddress: address, now: unixNow())))
+        let mine = try ZkwInbox(seed: keys.identitySeed, now: unixNow()).createInvite(myAddress: address, now: unixNow())
+        #expect(!session.canAddPostage(mine))
+        #expect(!session.canAddPostage(Data("ZWI2".utf8)))
+    }
+
+    @Test func theLineNamesTheContactAndSaysMessagesFirst() throws {
+        let peer = Data(repeating: 7, count: 67)
+        var received = ChatMessage.incoming("hi", from: peer, memos: 5)
+        #expect(Postage.line(received, name: "Sam") == nil)
+        received.postage = 50_000
+        #expect(Postage.line(received, name: "Sam") == "Postage from Sam: about 25 messages")
+        received.postage = 2_000
+        #expect(Postage.line(received, name: "Sam") == "Postage from Sam: about 1 message")
+        received.postage = 1_999
+        #expect(Postage.line(received, name: "Sam") == nil)
+        var sent = ChatMessage.outgoing("hi", to: peer, memos: 5)
+        sent.postage = 20_000
+        sent.inviteExpires = 1_800_000_000
+        #expect(Postage.line(sent, name: "Sam") == "Postage for Sam: about 10 messages")
+        // Kept in the profile file, and absent from files saved before it existed.
+        let kept = try JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(sent))
+        #expect(kept.postage == 20_000 && kept.inviteExpires == 1_800_000_000)
+        let plain = try JSONEncoder().encode(ChatMessage.outgoing("hi", to: peer, memos: 1))
+        #expect(try JSONDecoder().decode(ChatMessage.self, from: plain).postage == nil)
+    }
+}
+
 struct Base64URLTests {
     @Test func roundTripsEveryLength() throws {
         for length in 0...70 {

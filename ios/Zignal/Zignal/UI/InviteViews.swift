@@ -117,6 +117,14 @@ struct AcceptInviteView: View {
     /// The contact's name when the invite comes from someone already in the contacts.
     @State private var replacing: String?
     @State private var confirmReplace = false
+    /// True when the invite is from someone who isn't a contact yet (`ProfileSession.canAddPostage`).
+    @State private var postageAllowed = false
+    /// Postage for the new contact (`Postage`): off until the user turns it on.
+    @State private var addPostage = false
+    @State private var postage = 10
+    /// The size being asked about. What the question names is exactly what is sent.
+    @State private var askedPostage = 10
+    @State private var confirmPostage = false
 
     /// - Parameter onStarted: called with the new contact once the chat has started.
     init(session: ProfileSession, onStarted: @escaping (Data) -> Void) {
@@ -172,10 +180,11 @@ struct AcceptInviteView: View {
                                 Text("The name is only stored on this phone, encrypted. It's never sent.")
                             }
                             Text(session.wallet?.canTransact == true
-                                 ? "Your first message starts the encrypted chat. It goes out as one shielded transaction; the network fee is about 0.0003 ZEC."
+                                 ? "Your first message starts the encrypted chat. It goes out as one shielded transaction; the network fee is about \(firstFee)."
                                  : "Send becomes available once the wallet has started.")
                         }
                     }
+                    if showsPostage { postageSection }
                 }
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red) }
@@ -191,7 +200,14 @@ struct AcceptInviteView: View {
                             ProgressView()
                         } else {
                             Button(replacing == nil ? "Send" : "Start over") {
-                                if replacing == nil { send() } else { confirmReplace = true }
+                                if replacing != nil {
+                                    confirmReplace = true
+                                } else if addPostage {
+                                    askedPostage = postage
+                                    confirmPostage = true
+                                } else {
+                                    send()
+                                }
                             }
                             .disabled(!canSend)
                         }
@@ -201,10 +217,17 @@ struct AcceptInviteView: View {
             .interactiveDismissDisabled(sending)
             .confirmationDialog("Start the chat with \(replacing ?? "this contact") over?",
                                 isPresented: $confirmReplace, titleVisibility: .visible) {
-                Button("Start over", role: .destructive, action: send)
+                Button("Start over", role: .destructive) { send() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Only if they made this invite just now. If it's the invite you scanned before, cancel: an invite works only once.")
+            }
+            .confirmationDialog("Send \(askedAmount) as postage?",
+                                isPresented: $confirmPostage, titleVisibility: .visible) {
+                Button("Send with postage") { send(postage: askedPostage) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("About \(askedPostage) messages for your new contact. It leaves your wallet with this first message and can't be taken back. Only send it to someone you know.")
             }
             .task {
                 // Asks for the camera the first time; returns at once after that.
@@ -226,11 +249,68 @@ struct AcceptInviteView: View {
         let text = firstText.trimmingCharacters(in: .whitespacesAndNewlines)
         return !text.isEmpty && text.utf8.count <= ProfileSession.maxTextBytes
             && session.wallet?.canTransact == true
+            && (!addPostage || offeredPostage.contains(postage))
+    }
+
+    /// How many memos the first message will take as it is typed now.
+    private var firstMemos: Int {
+        Postage.firstMessageMemos(textBytes: firstText.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count)
+    }
+
+    /// The first message's network fee, for the text under it.
+    private var firstFee: String { ZecFormat.string(Postage.firstMessageFee(memos: firstMemos)) }
+
+    /// The amount the question names, and what is sent on "Send with postage".
+    private var askedAmount: String { ZecFormat.string(Postage.total(messages: askedPostage)) }
+
+    /// The postage sizes this wallet can give right now.
+    private var offeredPostage: [Int] {
+        guard let wallet = session.wallet, wallet.canTransact else { return [] }
+        return Postage.offered(spendable: wallet.spendable, memos: firstMemos)
+    }
+
+    private var showsPostage: Bool {
+        replacing == nil && postageAllowed && (addPostage || !offeredPostage.isEmpty)
+    }
+
+    private var postageSection: some View {
+        Section {
+            Toggle("Add postage", isOn: $addPostage)
+                .onChange(of: addPostage) { _, on in
+                    guard on, let wallet = session.wallet else { return }
+                    postage = Postage.preselected(spendable: wallet.spendable, memos: firstMemos) ?? 10
+                }
+            if addPostage {
+                Picker("Messages", selection: $postage) {
+                    ForEach(Postage.sizes, id: \.self) { size in
+                        Text("\(size)").tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("About \(postage) messages")
+                    Text(ZecFormat.string(Postage.total(messages: postage)))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if !offeredPostage.contains(postage) {
+                        Text("This wallet can't cover that and still send a few messages of its own.")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+        } footer: {
+            Text("Optional, once per new contact: a little ZEC from your wallet, so they can answer without buying any first. It goes with this first message. A Zignal invite never asks for it.")
+        }
     }
 
     /// Takes the first scanned or pasted text that is a valid invite.
     private func accept(_ text: String) {
         guard code == nil else { return }
+        guard !InviteCode.asksForZec(text) else {
+            errorText = ZignalError.codeAsksForZec.errorDescription
+            return
+        }
         guard let invite = InviteCode.decode(text), InviteCode.inviterID(invite) != nil else {
             errorText = ZignalError.invalidInvite.errorDescription
             return
@@ -261,17 +341,19 @@ struct AcceptInviteView: View {
         }
         // Nothing needs the camera once an invite is read, scanned or pasted.
         camera.turnOff()
+        postageAllowed = session.canAddPostage(invite)
         code = text
         errorText = nil
     }
 
-    private func send() {
+    /// `postage`: the size the user just confirmed, or nil for none.
+    private func send(postage: Int? = nil) {
         guard let code, !sending else { return }
         sending = true
         errorText = nil
         Task {
             let peer = await session.acceptInvite(code, firstText: firstText, name: contactName,
-                                                  replacing: replacing != nil)
+                                                  replacing: replacing != nil, postage: postage)
             sending = false
             if let peer {
                 // A failed broadcast still starts the chat: the message shows as not sent,

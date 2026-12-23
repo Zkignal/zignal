@@ -30,6 +30,12 @@ enum ZignalError: LocalizedError {
     case olderInvite
     /// An invite that runs out within the hour, or has run out.
     case inviteExpired
+    /// A scanned or pasted code that asks for ZEC (`InviteCode.asksForZec`).
+    case codeAsksForZec
+    /// Postage over the cap, or with anything but a new contact's first message (`Postage`).
+    case postageRefused
+    /// The wallet can't pay for the postage and still send a few messages of its own.
+    case postageNotCovered
     /// An old chat replaced by a newer one with the same person (`ProfileSession.linkChat`).
     case chatReplaced
     /// The contact deleted the chat and said so.
@@ -62,6 +68,9 @@ enum ZignalError: LocalizedError {
         case .invalidAddress: "This contact's address isn't a valid shielded Zcash address with an Orchard receiver, so nothing was sent."
         case .olderInvite: "This invite was made by an older version of Zignal. Ask your contact to update and send you a new invite."
         case .inviteExpired: "This invite has run out. Invites work for 7 days: ask your contact for a new one."
+        case .codeAsksForZec: "This code asks for ZEC. A Zignal invite never asks for ZEC. Don't pay. Ask your contact for a new invite."
+        case .postageRefused: "That postage can't be sent. Postage goes only with the first message to a new contact, at most 0.01 ZEC. Nothing was sent."
+        case .postageNotCovered: "This wallet can't cover that postage and still send a few messages of its own. Nothing was sent. Pick a smaller amount, or none."
         case .chatReplaced: "This chat continues in a newer one with the same person. Send from there."
         case .chatEnded: "Your contact ended this chat. To talk again, one of you scans a new invite from the other."
         case .closeNotSent: "The chat was deleted from this phone, but the message telling your contact didn't go out. They aren't told, and nothing more from them will be read."

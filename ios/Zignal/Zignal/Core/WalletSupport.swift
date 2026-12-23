@@ -204,6 +204,14 @@ enum PaymentRequest {
         uri(memos.map { (address, "0", $0) })
     }
 
+    /// The same with an amount (zatoshis) on each memo's payment: a chat's first message with
+    /// postage (`Postage`). No payment is added, so the transaction has the size, the fee and
+    /// the look of a first message without it. The caller has checked `amounts`
+    /// (`Postage.isAllowed`): one for each memo.
+    static func memos(_ memos: [Data], amounts: [Int64], to address: String) -> String {
+        uri(zip(memos, amounts).map { (address, zec($0.1), $0.0) })
+    }
+
     /// Payments of `amounts` (zatoshis) to `address`, without memos.
     static func payments(_ amounts: [Int64], to address: String) -> String {
         uri(amounts.map { (address, zec($0), nil) })
@@ -288,6 +296,15 @@ enum InviteCode {
     /// Length of the inviter's identity key in this kind of invite.
     private static func keyLength(_ invite: Data) -> Int {
         isOlderVersion(invite) ? 32 : 67
+    }
+
+    /// True for a code that asks for ZEC: a payment request, or an invite with anything added
+    /// to it. An invite has no place for an amount and `decode` refuses all of these; this only
+    /// decides which words the refusal uses (`ZignalError.codeAsksForZec`).
+    static func asksForZec(_ text: String) -> Bool {
+        let body = text.filter { !$0.isWhitespace }.lowercased()
+        if ["zcash:", "zcash%3a", "amount=", "amount%3d"].contains(where: { body.contains($0) }) { return true }
+        return body.hasPrefix(prefix) && body.contains { "?&=".contains($0) }
     }
 
     /// The address the invite asks to be paid at, as text. Nil if it runs past the end.
@@ -387,6 +404,8 @@ struct WalletOutput: Equatable {
     let isChange: Bool
     let isShielded: Bool
     let memo: Memo
+    /// Zatoshis in this output, as the wallet read them from the chain.
+    var value: Int64 = 0
 }
 
 enum IncomingMemos {
@@ -394,18 +413,23 @@ enum IncomingMemos {
     /// fetching it (memos unknown). Our own outputs, change and transparent outputs never
     /// carry messages for us.
     static func extract(from outputs: [WalletOutput]) -> [Data]? {
-        var memos: [Data] = []
+        withValues(from: outputs)?.map { $0.memo }
+    }
+
+    /// The same memos, each with the zatoshis its output holds.
+    static func withValues(from outputs: [WalletOutput]) -> [(memo: Data, value: Int64)]? {
+        var found: [(memo: Data, value: Int64)] = []
         for output in outputs where output.isShielded && !output.fromUs && !output.isChange {
             switch output.memo {
             case .notFetched:
                 return nil
             case .binary(let bytes):
-                if let memo = fullMemo(binary: bytes) { memos.append(memo) }
+                if let memo = fullMemo(binary: bytes) { found.append((memo, max(0, output.value))) }
             case .other:
                 continue
             }
         }
-        return memos
+        return found
     }
 
     /// Rebuilds the 512-byte memo from the bytes after its 0xFF marker.
@@ -923,6 +947,115 @@ enum PrepareSplit {
     /// Value of each new note once `fee` is paid. The change is at least as large.
     static func noteValue(spendable: Int64, count: Int, fee: Int64) -> Int64 {
         (spendable - fee) / Int64(max(1, count))
+    }
+}
+
+/// Postage: a little ZEC that goes to a new contact with a chat's first message, so they can
+/// answer without buying any first.
+///
+/// The rules:
+/// - Only the person who scans or pastes an invite can add it, by a switch that is off until
+///   they turn it on, and after a question that names the amount. Nothing a contact, an invite
+///   or a message says can ask for it or change it.
+/// - It goes with a chat's first message to someone who isn't a contact yet, and never again in
+///   that chat: not on Start over, not on linking chats, not for the demo contact.
+/// - At most `hardCap`. `WalletEngine.send` checks the cap and the first-message rule once more,
+///   just before the wallet is asked to pay; more than that is refused, never trimmed.
+///
+/// The ZEC sits on the first message's own memo outputs, in `notes` equal parts, so the contact
+/// gets that many notes to spend and the transaction costs and looks the same as without it.
+enum Postage {
+    /// What can be picked, in messages.
+    static let sizes = [10, 25, 50]
+    /// How many notes it arrives in. A chat's first message always has at least this many memos.
+    static let notes = 5
+    /// The most one first message can carry: 0.01 ZEC.
+    static let hardCap: Int64 = 1_000_000
+
+    /// The network fee of a one-memo message: one memo and the change.
+    static let messageFee = PrepareSplit.fee(spends: 1, outputs: 2)
+
+    /// What postage for `messages` one-memo messages comes to, in zatoshis.
+    static func total(messages: Int) -> Int64 { Int64(messages) * messageFee }
+
+    /// About how many one-memo messages `total` zatoshis pay for.
+    static func messages(total: Int64) -> Int { Int(max(0, total) / messageFee) }
+
+    /// How many memos a chat's first message takes for a text of this many UTF-8 bytes: 5 up to
+    /// 318 bytes, then one for every 487 more (zkw-core v0.4, `initiate`; a test compares them).
+    static func firstMessageMemos(textBytes: Int) -> Int {
+        textBytes <= 318 ? 5 : 5 + (textBytes - 318 + 486) / 487
+    }
+
+    /// The network fee of a first message of `memos` memos, paid from one note.
+    static func firstMessageFee(memos: Int) -> Int64 {
+        PrepareSplit.fee(spends: 1, outputs: memos + 1)
+    }
+
+    /// Whether the sender still has at least `keeping` messages' worth once the first message
+    /// and its postage are paid.
+    static func isCovered(messages: Int, keeping: Int, spendable: Int64, memos: Int) -> Bool {
+        spendable - firstMessageFee(memos: memos) - total(messages: messages) >= total(messages: keeping)
+    }
+
+    /// The sizes this wallet can give and still send at least 10 messages of its own. Empty:
+    /// postage isn't offered.
+    static func offered(spendable: Int64, memos: Int) -> [Int] {
+        sizes.filter { isCovered(messages: $0, keeping: 10, spendable: spendable, memos: memos) }
+    }
+
+    /// The size picked when the switch is turned on: 25 if the sender keeps at least 25 messages'
+    /// worth, otherwise 10 if that is offered. 50 is only ever picked by hand.
+    static func preselected(spendable: Int64, memos: Int) -> Int? {
+        if isCovered(messages: 25, keeping: 25, spendable: spendable, memos: memos) { return 25 }
+        return offered(spendable: spendable, memos: memos).contains(10) ? 10 : nil
+    }
+
+    /// The zatoshis for each of `memos` memo outputs: `notes` equal parts on the first ones and
+    /// nothing on the rest. All zero without postage. Throws for a total that is over the cap,
+    /// doesn't split evenly or has too few memos to sit on; nothing is ever rounded or trimmed.
+    static func amounts(total: Int64?, memos: Int) throws -> [Int64] {
+        guard let total else { return Array(repeating: 0, count: memos) }
+        guard total > 0, total <= hardCap, total % Int64(notes) == 0, memos >= notes else {
+            throw ZignalError.postageRefused
+        }
+        return (0..<memos).map { $0 < notes ? total / Int64(notes) : 0 }
+    }
+
+    /// The wallet's own check, just before it is asked to pay: one amount for each memo, none
+    /// negative, at most `hardCap` together, and any ZEC at all only with a chat's first message.
+    static func isAllowed(_ amounts: [Int64], for memos: [Data]) -> Bool {
+        guard amounts.count == memos.count, amounts.allSatisfy({ (0...hardCap).contains($0) }) else { return false }
+        let sum = amounts.reduce(0, +) // at most 15 amounts of at most `hardCap`: can't overflow
+        if sum == 0 { return true }
+        return sum <= hardCap && memos.allSatisfy(ZkwMemo.opensChat)
+    }
+
+    /// The postage that came with a chat's first message, from what the wallet received and never
+    /// from anything the message says. `opening`: the memo that completed the message. Counts the
+    /// outputs that carried that same message, and only notes worth more than it costs to spend
+    /// them. Nil if it doesn't pay for one message.
+    static func received(opening memo: Data, among outputs: [(memo: Data, value: Int64)]) -> Int64? {
+        guard ZkwMemo.opensChat(memo) else { return nil }
+        let whole = [UInt8](memo)
+        let total = outputs.reduce(Int64(0)) { sum, output in
+            guard ZkwMemo.opensChat(output.memo), output.value > PrepareSplit.feePerAction else { return sum }
+            let part = [UInt8](output.memo)
+            // Same version, tag, number of parts and message ID (zkw-core, `envelope.rs`).
+            guard part[3] == whole[3], part[5..<13] == whole[5..<13], part[14..<23] == whole[14..<23] else { return sum }
+            let (next, overflow) = sum.addingReportingOverflow(output.value)
+            return overflow ? sum : next
+        }
+        return messages(total: total) > 0 ? total : nil
+    }
+
+    /// "Postage from Sam: about 25 messages", or "Postage for Sam: ..." on the sender's side. Nil
+    /// for a message without postage.
+    static func line(_ message: ChatMessage, name: String) -> String? {
+        guard let total = message.postage else { return nil }
+        let count = messages(total: total)
+        guard count > 0 else { return nil }
+        return "Postage \(message.outgoing ? "for" : "from") \(name): about \(count) \(count == 1 ? "message" : "messages")"
     }
 }
 

@@ -188,7 +188,9 @@ struct ConversationView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(thread) { message in
-                        MessageBubble(message: message, showsStatus: !isDemo,
+                        MessageBubble(message: message,
+                                      postageLine: Postage.line(message, name: session.contact(peer)?.name ?? "your contact"),
+                                      showsStatus: !isDemo,
                                       checking: InterruptedSends.isBeingChecked(
                                           message, checked: session.checkedInterruptedSends),
                                       checkTakingLong: session.checkTakingLong,
@@ -332,6 +334,8 @@ struct ConversationView: View {
 
 private struct MessageBubble: View {
     let message: ChatMessage
+    /// "Postage from Sam: about 25 messages", for a first message that carries some.
+    let postageLine: String?
     /// Real contacts show sending and delivery; demo messages never touch the network.
     let showsStatus: Bool
     /// A send cut short by a lock, waiting for the wallet's first check after unlock.
@@ -359,6 +363,14 @@ private struct MessageBubble: View {
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(message.text) }
                     }
+                if let postageLine {
+                    VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 0) {
+                        Text(postageLine).font(.caption)
+                        Text(ZecFormat.string(message.postage ?? 0))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if showsStatus && checking {
                     Text(MessageCaption.whenAndMemos(message))
                         .font(.caption2)

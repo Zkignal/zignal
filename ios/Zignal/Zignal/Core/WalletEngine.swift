@@ -22,8 +22,8 @@ final class WalletEngine {
     /// What the wallet holds, as of its latest sync.
     struct Snapshot {
         /// Transactions from others, oldest first, with their block time (unix seconds) and
-        /// the 512-byte memos they carry for us.
-        var incoming: [(txid: Data, time: UInt64, memos: [Data])] = []
+        /// the 512-byte memos they carry for us, each with the zatoshis its output holds.
+        var incoming: [(txid: Data, time: UInt64, outputs: [(memo: Data, value: Int64)])] = []
         /// Transactions that are in a block.
         var mined: Set<Data> = []
         /// Our transactions that expired without being mined (`TransactionExpiry`).
@@ -208,7 +208,7 @@ final class WalletEngine {
             // recorded about it; it is passed over again on every pass.
             if let mined = tx.minedHeight, HeightClock.time(at: mined) == nil { continue }
             let outputs = await sync.getTransactionOutputs(for: tx).map(Self.reduce)
-            guard let memos = IncomingMemos.extract(from: outputs) else { continue }
+            guard let received = IncomingMemos.withValues(from: outputs) else { continue }
             // The block's time, checked against its height (`HeightClock`): a time more than a
             // day off is replaced by the height's, so a server can't move the time a message
             // is read at (the core also clears its replay records by it). Not in a block yet:
@@ -219,7 +219,7 @@ final class WalletEngine {
             guard claimed != nil || tx.minedHeight != nil,
                   let reading = HeightClock.reading(claimed: claimed, height: height) else { continue }
             if reading.mismatch { snapshot.timesMismatch = true }
-            snapshot.incoming.append((tx.rawID, reading.time, memos))
+            snapshot.incoming.append((tx.rawID, reading.time, received))
         }
         return snapshot
     }
@@ -280,12 +280,18 @@ final class WalletEngine {
 
     /// Sends the memos as one shielded transaction to `address`: one zero-value output per
     /// memo. Returns the transaction id.
-    func send(memos: [Data], to address: String) async throws -> Data {
+    ///
+    /// `postage`: zatoshis for each memo's output, for a chat's first message with postage; nil
+    /// for every other message. The cap and the first-message rule are checked here, whatever
+    /// the caller checked: this is the only way a message can carry ZEC (`Postage.isAllowed`).
+    func send(memos: [Data], to address: String, postage: [Int64]? = nil) async throws -> Data {
         guard ContactAddress.isValid(address) else { throw ZignalError.invalidAddress }
         guard (1...15).contains(memos.count), memos.allSatisfy({ $0.count == 512 }) else {
             throw ZignalError.messageTooLong
         }
-        return try await submit(PaymentRequest.memos(memos, to: address))
+        guard let postage else { return try await submit(PaymentRequest.memos(memos, to: address)) }
+        guard Postage.isAllowed(postage, for: memos) else { throw ZignalError.postageRefused }
+        return try await submit(PaymentRequest.memos(memos, amounts: postage, to: address))
     }
 
     /// Sends one of our own transactions again, unchanged: same transaction, no new fee. For a
@@ -443,7 +449,8 @@ final class WalletEngine {
         default: memo = .other
         }
         return WalletOutput(fromUs: output.fromAccount != nil, isChange: output.isChange,
-                            isShielded: output.pool != .transaparent, memo: memo)
+                            isShielded: output.pool != .transaparent, memo: memo,
+                            value: output.value.amount)
     }
 }
 
