@@ -6,8 +6,8 @@ transactions.
 Two iPhones exchange a single-use QR invite. From then on, every message is a shielded
 transaction on Zcash mainnet. There is no Zignal server, no account and no phone number.
 
-Zignal is a messaging app, not a wallet. Its balance only pays the network fee for each
-message, and we don't advise using it as a wallet.
+Zignal is a messaging app, not a wallet. Its balance pays the network fee for each message
+and, if you choose, a little postage for a new contact. We don't advise using it as a wallet.
 
 On top of Zcash's own memo encryption, Zignal adds a post-quantum hybrid handshake and a
 Double Ratchet. Chats started from build 8 on use P-521 with ML-KEM-1024 and keep mixing fresh
@@ -29,6 +29,9 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 23 | **Postage for a new contact.** Whoever scans or pastes an invite can add a little ZEC to the chat's first message, about 10, 25 or 50 messages' worth, so the new contact can answer without buying any first. It's off until turned on, asks once more with the amount, and is offered once per new contact. A Zignal invite never asks for ZEC: a code that does is refused with a warning. (`0519392`) |
+| Dec 22 | **Messages cost a fifth of what they did.** Zignal pays the network's current standard fee, 1,000 zatoshis per action: 0.00002 ZEC for a one-memo message instead of 0.0001. (`1bfafe5`) |
+| Dec 22 | **Fixes from an outside review of build 9.** The most important: a contact could make its own chat with you stop working and its saved data grow. No message, key or ZEC was exposed. (`19f0e28`) |
 | Dec 20 | **Post-quantum seal on the phone.** On iOS 26 and later, the PIN vault and the device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024; opening needs both. Phones that have Zignal move at the next unlock; earlier iOS versions keep the P-256 seal. Network shows which seal the phone uses. The invite screens no longer say that both scanning breaks a chat (build 8 fixed that). (`de7e5b1`) |
 | Dec 17 | **Build 8 encryption for every new chat.** New invites and chats use P-521 with ML-KEM-1024 (FIPS 203's largest size), SHA-512, and fresh ML-KEM-1024 secrets mixed into the ratchet as the chat goes on, carried in the memos' spare space. Invite keys are made for one invite and erased once it is used or its 7 days end. Chats made before keep working on the earlier protocol; an invite made by an older version is refused with a message to ask for a new one. (`7166f67` `2215a93`) |
 | Dec 17 | **Delete chat.** In Contact info: Delete (erases the chat from this phone and sends nothing) or Delete and inform contact (one memo tells the contact's phone the chat has ended; it then shows it as ended). An old chat can be linked to a new chat with the same person and becomes read-only. The mark is now "Verified in person" and is kept per chat. (`2215a93`) |
@@ -59,8 +62,11 @@ pasting an invite and by scanning its QR code from another phone's screen, messa
 ways, linking an old chat, Delete, and Delete and inform contact. Build 9, on the Simulator
 and on an iPhone with iOS 26 or later, installed over build 8: both profiles open and show
 the post-quantum seal, also after a restart of the phone; a wrong PIN is refused; chats and
-messages carry on. The six default light servers checked after NU8 on December 20. 188 app
-tests and 2 UI tests pass.
+messages carry on. The six default light servers checked after NU8 on December 20. Since
+then, on an iPhone: a one-memo message lowers the balance by 0.00002 ZEC; a first message
+with postage for 10 messages sent over Tor to another profile, and answered; no second offer of
+postage to the same contact; a code that asks for ZEC refused. 201 app tests and 2 UI tests
+pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -159,6 +165,10 @@ scans the restored profile's new invite and is asked before the chat starts over
   A send cut short by locking the app shows sent while its transaction waits, then delivered
   once it's in a block. Until a first reply has been read in a chat, its messages say
   "sent, waiting for a first reply" instead of delivered.
+- **Postage for a new contact:** on the Add contact screen, a switch adds ZEC for about 10,
+  25 or 50 messages to the chat's first message, so the new contact can answer once
+  it has confirmed (10 confirmations, about 4 minutes). Their chat shows "Postage from" the
+  name they gave you and about how many messages it pays for.
 - **Balance for messages:** a small shielded balance pays each message's network fee. Add
   funds (QR code of a shielded address), Prepare (splits the balance so several messages can
   go out in a row, only when that helps), sync status, and network settings (server list and
@@ -181,7 +191,7 @@ scans the restored profile's new invite and is asked before the chat starts over
 ## How Zignal differs from a Zcash wallet
 
 Wallets such as ZODL, Zingo, Ywallet or Cake are built for payments; their memo is a note
-attached to a payment. Zignal is built for messages, and ZEC only pays the network fees.
+attached to a payment. Zignal is built for messages, and ZEC is there to pay the network fees.
 
 | | A memo in a Zcash wallet | A Zignal message |
 |---|---|---|
@@ -280,14 +290,20 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 - **Shielded only.** Addresses have a single Orchard receiver, and a new one is made for every
   contact and every invite, so contacts can't link you across chats. No transparent address
   is ever shown or used. Since NU6.3, these payments land in the Ironwood shielded pool.
-- **Fees:** standard ZIP-317 fees of 5,000 zatoshis per action: 0.0001 ZEC for a one-memo
-  message (two actions) and about 0.0003 ZEC for a build 8 chat's first message (five memos
-  and the change). From block 3,590,000 (November 19, 2026), the network's
-  standard fee is 1,000 zatoshis per action (ZIP 2009). Zignal keeps paying 5,000 until
-  its Zcash SDK moves to the librustzcash release with the new fee: still valid, just
-  five times more than needed. Fees are public and reveal roughly how many memos a
-  transaction carried, and, while wallets move to the new fee at different times, which
-  fee rule a wallet follows (ZIP 2009, Privacy Implications).
+- **Fees:** the network's standard fee, 1,000 zatoshis per action since block 3,590,000
+  (ZIP 2009): 0.00002 ZEC for a one-memo message (two actions) and about 0.00006 ZEC for a
+  new chat's first message (five memos and the change). Builds up to 9 pay 5,000 per action,
+  the earlier standard. The change is backported from upstream librustzcash to Zignal's
+  public copy. Fees are public and reveal roughly how many memos a transaction carried, and,
+  while wallets move to the new fee at different times, which fee rule a wallet follows
+  (ZIP 2009, Privacy Implications).
+- **Postage:** 0.0002, 0.0005 or 0.001 ZEC for about 10, 25 or 50 messages at today's fee,
+  as five equal amounts on the first message's own five memo outputs. No output is added, so
+  the fee and the number of actions normally stay the same (a wallet holding only very small
+  notes may need to spend more of them), and the amounts are hidden on chain.
+  Never more than 0.01 ZEC, checked again in the wallet layer: more is refused, not trimmed.
+  Only a chat's first message can carry it. The contact's phone counts what arrived; the
+  message itself never states an amount, and no message can ask for postage.
 - **Clock:** messages, invites and prekeys use the time of the newest block the wallet has
   scanned, never the phone's date, so a phone with a wrong date works normally. That time
   comes from the light server, so it is checked against a clock worked out from block height
@@ -558,7 +574,7 @@ test targets are set to iOS 27, so the tests need an iOS 27 Simulator or iPhone.
 (cd zkw-core && cargo test)
 
 # Robustness: mutated and random memos and invites into the core; fails on any panic
-(cd zkw-core && ZKW_FUZZ_ROUNDS=200000 cargo test --release --test fuzz_receive)
+(cd zkw-core && ZKW_FUZZ_ROUNDS=200000 cargo test --release --test fuzz_receive --test fuzz_v04)
 
 # Python reference tests
 (cd zkw-ref && python3 -m unittest -v)
@@ -737,7 +753,11 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 - **Cost and delay:** each message costs a normal network fee and arrives after about one block
   plus a sync.
 - **Wallet files:** the Zcash SDK stores each wallet in a plaintext database, protected by iOS
-  file protection. A forensic image of an unlocked phone could tell which wallet has history.
+  file protection. A forensic image of an unlocked phone could tell which wallet has history:
+  Zignal makes the profile files the same size, but not the wallets' databases, whose sizes
+  and dates differ with use. So a copy taken before the panic PIN is used can show that one
+  profile was used more than the other. The panic PIN removes the erased profile's wallet
+  files, not a copy someone already has.
 - **What a viewing key still shows:** each memo starts with a short header in the clear: the
   Zignal marker and version, the message type (for example, that it starts a chat), a
   conversation tag that stays the same for a chat through a whole UTC day, and how many bytes
@@ -822,6 +842,11 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   isn't told. Delete and inform contact sends one memo, which costs a fee and shows on chain
   like any message. If that memo doesn't go out, the chat is still gone from this phone and
   the app says the contact wasn't told.
+- **Postage can't be taken back.** If someone else used the invite first, the ZEC still goes
+  to whoever made the invite, but they can't read the message. Deleting a chat doesn't recall
+  a first message the wallet is still sending. Zignal doesn't remember deleted contacts, so
+  a new invite from that person is offered postage again. A first message isn't sent again
+  once its invite has ended.
 - **Two protocols for a while:** chats made before build 8 keep their earlier protection
   (X25519 with ML-KEM-768) until they are replaced by a build 8 chat with the same person
   and deleted. Linking makes an old chat read-only; it doesn't change how its past messages
@@ -867,8 +892,6 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   where the wallet also fetches other shielded transactions from the same blocks, in random
   order and after a random delay, so the server can't tell which one it wanted; and private
   retrieval, where the server can't see which transaction was asked for at all.
-- **Lower fees:** the Zcash library release with the ZIP 2009 fee (1,000 zatoshis per
-  action), with the app's fee texts in the same change.
 - **Length privacy:** an option to pad messages to fixed memo counts, so the fee doesn't show
   how long a message was.
 - **Hardening from the reviews:** a memo header that shows less to a viewing key; unused
@@ -911,6 +934,10 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-17 | `2215a93` | Build 8 in the app: every new chat on v0.4; delete chat; linking old chats |
 | 2026-12-18 | `c72659a` | Docs for build 8 and NU8; release `private-testing-8` |
 | 2026-12-20 | `de7e5b1` | Post-quantum seal on the phone: P-256 with ML-KEM-1024 in the Secure Enclave |
+| 2026-12-20 | `e9ca2cd` | Docs for build 9; release `private-testing-9` |
+| 2026-12-22 | `1bfafe5` | The standard fee of 1,000 zatoshis per action (ZIP 2009) |
+| 2026-12-22 | `19f0e28` | Fixes from the outside review of build 9 |
+| 2026-12-23 | `0519392` | Postage: ZEC for a new contact's first replies |
 
 ## Credits
 

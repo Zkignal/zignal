@@ -1,6 +1,6 @@
 # Privacy
 
-Effective November 25, 2026.
+Effective December 23, 2026.
 
 Zignal is a private messenger that sends messages inside shielded Zcash transactions. There
 is no Zignal server and no Zignal account. We, the developer of Zignal, don't collect,
@@ -30,12 +30,25 @@ which delivers the app to testers.
   iPhone's Secure Enclave, so a copy taken off the phone can't be opened.
 - Your 24-word recovery phrase. It is shown on the phone and never sent anywhere.
 
+**If someone copies your unlocked phone**
+- The Zcash wallet library keeps each profile's wallet in a database that iOS encrypts while
+  the phone is locked, but Zignal doesn't encrypt again. It holds the wallet's transactions
+  and amounts, and the memos with your messages still encrypted.
+- These databases differ in size and dates with use. A copy taken before you use the panic
+  PIN can show that one profile was used more than the other. The panic PIN erases the real
+  profile's wallet from the phone, not from a copy someone already has.
+
 **What leaves your phone**
 - **Messages:** each one goes out as an encrypted memo inside a shielded Zcash transaction.
   It is stored on the Zcash blockchain permanently and can't be deleted by anyone. Sender,
   recipient, amount and the message are hidden on chain. Your contact can read what you send
   them. Deleting a chat in the app erases it from your phone only: the memos stay on chain
   (still encrypted) and your contact keeps their copy.
+- **Postage:** if you choose to add ZEC to a new contact's first message, it travels in that
+  same transaction. The amount is hidden on chain, and the light server isn't told it. Your
+  contact sees how much arrived, and so could anyone who has either wallet's viewing key or
+  an opened copy of either phone's wallet files. It normally changes neither the fee nor
+  the transaction's size. Zignal takes no part of it.
 - **Wallet traffic:** the app talks only to the light server at the top of your server list
   (Network settings). The default servers are public and run by others, not by Zignal:
   zec.rocks, Stardust and Cake Wallet. You can use your own instead.

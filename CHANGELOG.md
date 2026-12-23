@@ -11,6 +11,77 @@ the same commit.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-23
+
+### Added
+- **Postage for a new contact.** Whoever scans or pastes an invite can add a little ZEC to the
+  chat's first message, so the new contact can answer without buying any first: about 10, 25
+  or 50 messages' worth (0.0002, 0.0005 or 0.001 ZEC). It is off until turned on, names the
+  amount and asks once more, and is offered only for someone who isn't a contact yet; never
+  when a chat is started over or linked, and never for the demo contact. With it on, 25 is
+  picked if your wallet keeps at least 25 messages' worth for itself, otherwise 10; a wallet
+  that can't keep 10 isn't offered it. The ZEC sits on the first message's own five memo
+  outputs in equal parts, so the fee and the number of actions normally don't change.
+  The wallet layer checks again: only a first message, at most 0.01 ZEC, refused rather than
+  trimmed. The contact's chat shows "Postage from" the name they gave you, counted from what arrived and
+  not from anything the message says. No message can ask for postage. (`0519392`)
+- **A code that asks for ZEC is refused with a warning.** A payment request, or an invite with
+  anything added to it, scanned or pasted on the Add contact screen: "This code asks for ZEC.
+  A Zignal invite never asks for ZEC." (`0519392`)
+
+### Fixed
+- **A chat's first message isn't sent again once its invite has ended.** The contact's phone
+  has erased the invite's keys by then, so the fee, and any postage, would have paid for a
+  message nobody can read. (`0519392`)
+- Two texts still showed the earlier fee: a first message's fee, and what a few hundred
+  messages cost. (`0519392`)
+
+### Changed
+- **README and PRIVACY:** the new fee, postage and who can see it, what the wallet databases
+  can show in a copy taken before the panic PIN is used, what was tested, and the development
+  log.
+
+### Checked
+- 201 app tests and 2 UI tests. On an iPhone: postage for 10 messages sent over Tor to
+  a profile with Tor off, which answered; no postage offered for another invite from
+  the same contact; a code that asks for ZEC refused.
+- Against the wallet library in use: the fee is the same with and without postage, and the
+  five amounts pay for exactly 10, 25 or 50 one-memo messages.
+
+## 2026-12-22
+
+### Changed
+- **The standard fee: 1,000 zatoshis per action (ZIP 2009).** It has been the network's
+  standard since mainnet block 3,590,000 (November 19); Zignal still paid 5,000, which also
+  set its transactions apart from updated wallets. A one-memo message now costs 0.00002 ZEC
+  and a new chat's first message about 0.00006. The vendored SDK's 14 librustzcash crates
+  move to commit `2dd93ebf` of Zignal's public copy: the NU8 commit plus three fee changes
+  backported from upstream (see `ZIGNAL-PATCHES.md`). (`1bfafe5`)
+
+### Fixed
+From an outside review of `e9ca2cd` (build 9), all in `19f0e28`:
+- **A contact could make its own chat stop working.** In a build 8 chat, made-up answers to
+  the post-quantum renewal could pile up until later messages in that chat could no longer be
+  read, and the saved chat grew. It took a contact with an open chat and a paid transaction
+  per try, and exposed no message, key or ZEC. An answer now counts only once the whole
+  renewal key has left this phone, and at most 16 renewal secrets wait on each side. A chat
+  that already collected more still opens. Compatible with builds 8 and 9.
+- **A chat's first message must be a text.** Any other kind is refused.
+- **The post-quantum seal recovers from a leftover copy.** A post-quantum copy that nothing
+  can open no longer keeps the phone on the P-256 seal. It is removed only after the older
+  copy has opened.
+- The reader of an invite's name skips memos the core can't read, and "Tap to send again"
+  checks the contact's address before anything else.
+
+### Added
+- A robustness test for the build 8 protocol (`zkw-core/tests/fuzz_v04.rs`): changed and
+  random memos, invites and saved chats, 200,000 rounds without a panic. (`19f0e28`)
+
+### Checked
+- 93 core tests, 8 bridge tests, and the Python model with the same rules. 191 app tests and
+  2 UI tests. On an iPhone: a one-memo message lowered the balance by 0.00002 ZEC, and
+  messages went both ways between two profiles.
+
 ## 2026-12-20
 
 ### Added
