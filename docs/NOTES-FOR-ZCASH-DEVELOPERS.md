@@ -2,9 +2,9 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know. Updated December 17, 2026:
-note 7 says how the NU8 activation went for us; on December 15 it was rewritten for NU8, and
-note 6 says where 20-second blocks stand.
+note says what we saw, where the code is, and what we don't know. Updated December 23, 2026:
+note 6 has the current fee, what it took to move to it, and where 20-second blocks stand;
+note 8 covers the build 8 protocol. Note 7 (NU8) is from December 17.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -203,8 +203,9 @@ and under `vendor/` (MIT, as upstream):
   took it for text, found it wasn't valid, and rejected it. With `0xFF` in front (arbitrary
   data) the SDK hands the other 511 bytes back untouched.
 - **Several memos in one transaction** work through a ZIP 321 payment request with one
-  zero-value output per memo. The fee follows the number of actions (ZIP 317), so it shows
-  roughly how many memos a transaction carries.
+  zero-value output per memo (or with an amount: our postage puts a little ZEC on the first
+  five memos of a chat's first message, with no output added). The fee follows the number of
+  actions (ZIP 317), so it shows roughly how many memos a transaction carries.
 - **Pad every memo to the full 512 bytes with random bytes**, so a short one doesn't look
   different inside the note encryption.
 - **Give each contact its own address.** The SDK makes Orchard-only unified addresses on
@@ -219,23 +220,23 @@ together: one per Ironwood or Orchard action, one per Sapling spend or output. A
 that exceeds it alone can never be mined. With 25-second blocks that is the whole network's
 shielded budget: 13.2 units a second.
 
-**What it means for memo apps.** A message in one memo costs two actions, so the network could
-carry at most 165 such messages per block (about 6.6 a second, 570,240 a day) if nothing else
-were on chain. A chat's first message in Zignal takes 5 actions (66 per block); a message
-spread over 15 memos takes 16 (20 per block). Today's use is far below that (note 1: a median
-of 62 Ironwood transactions per 100 blocks), but every app shares the same budget. We keep
-messages to as few memos as we can.
+**What it means for memo apps.** A message in one memo costs two actions, so the network
+could carry at most 165 such messages per block (about 6.6 a second, 570,240 a day) if
+nothing else were on chain. A chat's first message in Zignal takes 6 actions (55 per block):
+five memos and the change; a message spread over 15 memos takes 16 (20 per block). Today's
+use is far below that (note 1: a median of 62 Ironwood transactions per 100 blocks), but
+every app shares the same budget. We keep messages to as few memos as we can.
 
-**ZIP 223 (20-second blocks).** A community poll on December 1, 2026 backed 20-second
-blocks. The proposal is still a draft, and it is not among the ZIPs that NU8 deploys (ZIP 280),
-so blocks stay 25 seconds apart for now. If it is scheduled: ZIP 223 lowers the budget to 264
-units per block, so the per-second ceiling stays the same. It also says wallets should raise
-the default expiry from 120 to 150 blocks for a transaction whose target height is at or after
-activation, which keeps it at 50 minutes. Count expiry in blocks, and check the delta your
-library uses after activation: one still at 120 blocks gives 40 minutes. (A version of this
-note published on December 3, 2026 said ZIP 223 doesn't set the default expiry. It does.)
-Anything that turns heights into times needs the new spacing from the activation height on;
-in Zignal that is `HeightClock` in
+**ZIP 223 (20-second blocks).** Planned for a later upgrade, NU7.1, which was reported to
+have rough consensus on December 1, 2026. We found no activation date as of December 23, and
+it is not among the ZIPs that NU8 deployed (ZIP 280), so blocks stay 25 seconds apart for
+now. ZIP 223 lowers the budget to 264 units per block, so the per-second ceiling stays the
+same. It also says wallets should raise the default expiry from 120 to 150 blocks for a
+transaction whose target height is at or after activation, which keeps it at 50 minutes.
+Count expiry in blocks, and check the delta your library uses after activation: one still at
+120 blocks gives 40 minutes. (A version of this note published on December 3, 2026 said ZIP
+223 doesn't set the default expiry. It does.) Anything that turns heights into times needs
+the new spacing from the activation height on; in Zignal that is `HeightClock` in
 [`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift).
 
 **Telling that a transaction has expired.** A wallet that scans the newest blocks first can
@@ -245,10 +246,15 @@ only once the wallet's fully scanned height has passed its expiry height. Anythi
 offers to send again on "expired" can otherwise pay twice. Ours is `TransactionExpiry` in
 [`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift).
 
-**The fee is visible.** ZIP 2009 lowers the conventional fee from 5,000 to 1,000 zatoshis per
-action from block 3,590,000. Wallets move to it at different times, and the fee is public,
-so until most have moved, the fee shows which rule a wallet follows. Zignal still pays 5,000
-per action; it moves when its Zcash library does.
+**The fee is visible.** ZIP 2009 lowered the conventional fee from 5,000 to 1,000 zatoshis
+per action from block 3,590,000 (November 19, 2026). Wallets move to it at different times,
+and the fee is public, so until most have moved, the fee shows which rule a wallet follows.
+Zignal moved on December 22, 2026: a one-memo message costs 2,000 zatoshis, measured on an
+iPhone. Upstream released the change in `zcash_client_backend` 0.26.0; we took three commits
+of it back to 0.25.0, in [Zkignal/librustzcash, branch
+`zignal/fee-on-zcb-0.25.0`](https://github.com/Zkignal/librustzcash/tree/zignal/fee-on-zcb-0.25.0).
+If your app works out a fee itself (ours did, to split a balance into notes), change it in
+the same step: a fixed 5,000 in the app is easy to miss.
 
 ## 7. Getting ready for a network upgrade: what NU8 took
 
@@ -313,6 +319,9 @@ profile. Check what your binding does on a panic.
   random bytes behind real headers, memos with only their body changed (so they reach
   decryption and the handshake), and mutated invites. A fixed seed makes any failure
   repeatable, and a panic prints the input. 200,000 rounds take seconds in a release build.
+- The same for the build 8 protocol,
+  [`zkw-core/tests/fuzz_v04.rs`](../zkw-core/tests/fuzz_v04.rs): changed and random memos,
+  invites and saved chats.
 
 **What it found.** No crash. One mismatch: the app read part of a memo's header itself (to
 name a contact from the invite a chat answers), and it read the first matching part where

@@ -23,8 +23,8 @@ the same commit.
   that can't keep 10 isn't offered it. The ZEC sits on the first message's own five memo
   outputs in equal parts, so the fee and the number of actions normally don't change.
   The wallet layer checks again: only a first message, at most 0.01 ZEC, refused rather than
-  trimmed. The contact's chat shows "Postage from" the name they gave you, counted from what arrived and
-  not from anything the message says. No message can ask for postage. (`0519392`)
+  trimmed. The contact's chat shows "Postage from" the name they gave you, counted from what
+  arrived and not from anything the message says. No message can ask for postage. (`0519392`)
 - **A code that asks for ZEC is refused with a warning.** A payment request, or an invite with
   anything added to it, scanned or pasted on the Add contact screen: "This code asks for ZEC.
   A Zignal invite never asks for ZEC." (`0519392`)
@@ -38,12 +38,18 @@ the same commit.
 - **Every question before something that can't be undone shows a Cancel button.** iOS 26
   and later left it out of the boxes that ask before sending postage, starting a chat over,
   deleting a chat and linking an older one; only a tap outside the box cancelled. They are
-  alerts now, with the same words.
+  alerts now, with the same words. (`851cd17`)
 
 ### Changed
 - **README and PRIVACY:** the new fee, postage and who can see it, what the wallet databases
   can show in a copy taken before the panic PIN is used, what was tested, and the development
-  log.
+  log. (`8573942`)
+- **Out-of-date docs corrected after the release** (`private-testing-10`, `851cd17`). README:
+  the number of app tests; memo outputs carry no ZEC except postage; how much text one memo
+  holds in build 8; the librustzcash branch in use; what old screenshots show that has since
+  changed; 20-second blocks; build 7 in the development log. Notes for Zcash developers: the
+  current fee and how Zignal moved to it, a first message's 6 actions, 20-second blocks, the
+  second robustness test, which the `zkw-core` README now lists too.
 
 ### Checked
 - 201 app tests and 2 UI tests. On an iPhone: postage for 10 messages sent over Tor to

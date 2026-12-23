@@ -29,6 +29,7 @@ Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 23 | **Every "are you sure" box shows Cancel.** iOS 26 and later had left the button out when sending postage, starting a chat over, deleting a chat or linking an older one. (`851cd17`) |
 | Dec 23 | **Postage for a new contact.** Whoever scans or pastes an invite can add a little ZEC to the chat's first message, about 10, 25 or 50 messages' worth, so the new contact can answer without buying any first. It's off until turned on, asks once more with the amount, and is offered once per new contact. A Zignal invite never asks for ZEC: a code that does is refused with a warning. (`0519392`) |
 | Dec 22 | **Messages cost a fifth of what they did.** Zignal pays the network's current standard fee, 1,000 zatoshis per action: 0.00002 ZEC for a one-memo message instead of 0.0001. (`1bfafe5`) |
 | Dec 22 | **Fixes from an outside review of build 9.** The most important: a contact could make its own chat with you stop working and its saved data grow. No message, key or ZEC was exposed. (`19f0e28`) |
@@ -66,7 +67,7 @@ messages carry on. The six default light servers checked after NU8 on December 2
 then, on an iPhone: a one-memo message lowers the balance by 0.00002 ZEC; a first message
 with postage for 10 messages sent over Tor to another profile, and answered; no second offer of
 postage to the same contact; a code that asks for ZEC refused. 201 app tests and 2 UI tests
-pass.
+pass. Build 10 (tag `private-testing-10`) is that version, on TestFlight since December 23.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -107,9 +108,10 @@ and wallet, its side of the same conversation, and its wallet syncing.
   <img src="pics/10-ScreenShot-Taken-Recovery-Hide.png" width="300" alt="Warning after a screenshot of the recovery phrase screen">
 </p>
 
-On `dev`, on an iPhone. Left: a screen recording of the recovery phrase screen, played back on
-a Mac: while the recording runs, a notice takes the place of the 24 words. Right: the warning
-after a screenshot of the same screen (the words above it are cropped out of this picture).
+On an iPhone, in November. Left: a screen recording of the recovery phrase screen, played
+back on a Mac: while the recording runs, a notice takes the place of the 24 words. Right:
+the warning after a screenshot of the same screen (the words above it are cropped out of
+this picture).
 
 <p>
   <img src="pics/14-Invite-One-time-use.png" width="300" alt="Show my invite: only one of you scans, and the invite works once">
@@ -120,14 +122,16 @@ after a screenshot of the same screen (the words above it are cropped out of thi
   <img src="pics/15-Invite-Notice.png" width="300" alt="Add contact: a new invite from someone who is already a contact asks before the chat starts over">
 </p>
 
-On `dev`, after the invite changes of November 15. Top left: Show my invite says that only
-one of you scans (if you both scan each other's invite, the chat won't work) and that the
-invite works once. Top right: Add contact refuses an invite that was already used and says
-to ask the contact for a new one. Bottom left: the same note on Add contact, on its own.
-Bottom right: a new invite from someone who is already a contact. Add contact warns that
-sending starts the chat over, so messages sent on the old chat may not arrive, and to do it
-only if the contact made the invite just now; the button says Start over and asks once
-more. Taken on the Simulator in dark mode on November 17, so it shows the newer fee text.
+After the invite changes of November 15. Top left: Show my invite says that only one of you
+scans and that the invite works once. (It also says that a chat won't work if you both scan;
+that was so before build 8, and the text has changed since.) Top right: Add contact refuses
+an invite that was already used and says to ask the contact for a new one. Bottom left: the
+same note on Add contact, on its own. Bottom right: a new invite from someone who is already
+a contact. Add contact warns that sending starts the chat over, so messages sent on the old
+chat may not arrive, and to do it only if the contact made the invite just now; the button
+says Start over and asks once more. Taken on the Simulator in dark mode on November 17. The
+fees in these pictures are the ones of that time; messages cost about a fifth of that since
+build 10.
 
 <p>
   <img src="pics/16-Recovery-Warning.png" width="200" alt="Restore: restoring isn't advised, and the choice of the PIN 1 profile, the PIN 2 profile or both">
@@ -236,7 +240,7 @@ that's on the roadmap.
 | `zkw-ffi/` | Swift bindings for `zkw-core` (UniFFI) and the iOS XCFramework build script |
 | `ios/Zignal/` | SwiftUI iOS app: `Core/` (storage, vault, sessions, wallet), `UI/` (screens), `Generated/` (bindings) |
 | `ios/Zignal/scripts/` | Downloads and hash-checks the Zcash Sapling parameters bundled into the app |
-| `vendor/zcash-swift-wallet-sdk/` | Zignal's fork of the Zcash Swift SDK 3.0.0 (MIT): two fixes in the Swift code (and six more changes since the Zecathon submission), and its Rust layer on the NU7 crates with NU8 added, built with `Scripts/build-ios-ffi.sh`. See `ZIGNAL-PATCHES.md` there |
+| `vendor/zcash-swift-wallet-sdk/` | Zignal's fork of the Zcash Swift SDK 3.0.0 (MIT): two fixes in the Swift code (and six more changes since the Zecathon submission), and its Rust layer on the NU7 crates with NU8 and the current fee added, built with `Scripts/build-ios-ffi.sh`. See `ZIGNAL-PATCHES.md` there |
 | `docs/` | [Notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md): what building Zignal showed about the light-wallet stack |
 
 ## Protocol at a glance
@@ -246,13 +250,17 @@ the two cannot read each other, and the memo's version byte (3 or 2) says which 
 belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 
 - **Transport:** one shielded Zcash transaction per message. Each 512-byte memo is a
-  zero-value output to the contact's address, so the recipient never receives dust. Long
-  messages use up to 15 memos in the same transaction (ZIP-321 multi-output).
+  zero-value output to the contact's address, so messages never leave small change in the
+  contact's wallet. The one exception is postage you choose to add to a chat's first
+  message: its five memo outputs then carry the ZEC. Long messages use up to 15 memos in the
+  same transaction (ZIP-321 multi-output).
 - **Envelope:**
-  - Fixed 512 bytes: a 25-byte header, up to 402 bytes of text per memo, and random padding.
+  - Fixed 512 bytes: a 25-byte header, the encrypted part and random padding. A one-memo
+    message holds up to 362 bytes of text (402 in chats from before build 8).
   - The first byte is `0xFF`, which marks the memo as binary data under ZIP-302, so wallets
     never try to read it as text.
-  - Receipts and reactions are indistinguishable from text on the wire.
+  - What kind of message it is stays inside the encryption. The protocol has receipts and
+    reactions that look like text on the wire; the app doesn't send them.
 - **Handshake (v0.4):** a hybrid of P-521 and ML-KEM-1024 (FIPS 203) with three P-521
   exchanges. The invite carries the inviter's identity key, keys made for that invite only,
   and 32 random bytes; all of it, and the whole first message, go into the keys, so a
@@ -327,13 +335,14 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
   wallet follows the network upgrade at block 3,543,405. From NU7 it builds version 6
   transactions with a 120-block expiry, and addresses stay revision-0 `u1…` addresses. EIP-681
   parsing and the pool migration, which Zignal doesn't use, are left out.
-- **NU8:** the upgrade activates at block 3,685,000. Upstream added it to librustzcash's
+- **NU8 and the fee:** NU8 activated at block 3,685,000. Upstream added it to librustzcash's
   `main` branch only, which has moved on from the versions this library builds with. So the
-  14 librustzcash crates now come from Zignal's public copy,
-  [Zkignal/librustzcash](https://github.com/Zkignal/librustzcash/tree/zignal/nu8-on-zcb-0.25.0):
-  the commit used until now plus three changes from upstream (the upgrade and its two
-  activation heights). Transactions stay version 6, which NU8 keeps valid. NU8 activated on
-  December 17, 2026, and Zignal syncs, sends and receives past it.
+  14 librustzcash crates come from Zignal's public copy,
+  [Zkignal/librustzcash](https://github.com/Zkignal/librustzcash/tree/zignal/fee-on-zcb-0.25.0):
+  the commit used before, plus three changes from upstream for NU8 (the upgrade and its two
+  activation heights) and three for the current fee (ZIP 2009). Transactions stay version 6,
+  which NU8 keeps valid. NU8 activated on December 17, 2026, and Zignal syncs, sends and
+  receives past it.
 - **Patched SDK:** the app builds against Zignal's fork of the Zcash Swift SDK 3.0.0 in
   `vendor/`. Its Swift code fixes two bugs in the released SDK
   that kept a locked wallet working in the background until the app was closed: stopping a
@@ -598,13 +607,13 @@ binary, which stops working at NU7: without this step, Xcode reports the missing
 Run it again after pulling changes to `vendor/`.
 
 Then open `ios/Zignal/Zignal.xcodeproj`:
-- Cmd+U runs the 169 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
+- Cmd+U runs the 201 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
   and the three-PIN vault; the Secure Enclave seal; storage, tamper checks and wipes;
   recovery phrases and restores; invites, contact names and the safety checks around them;
-  sending, delivery, interrupted sends, "Tap to send again" and the line under each
-  message; the chain's clock and the
-  height clock; the pasteboard; Tor errors; and the privacy manifest. The test names in
-  `ios/Zignal/ZignalTests/ZignalTests.swift` say what each one checks.
+  sending, delivery, interrupted sends, "Tap to send again" and the line under each message;
+  the chain's clock and the height clock; the fee and postage; the pasteboard; Tor errors;
+  and the privacy manifest. The test names in `ios/Zignal/ZignalTests/ZignalTests.swift` say
+  what each one checks.
 - The Zcash SDK is a local package in `vendor/`. On the first build Xcode downloads its Swift
   dependencies (grpc-swift, SQLite.swift).
 - Cmd+R runs the app. The wallet connects to the first server in its list.
@@ -614,8 +623,8 @@ Then open `ios/Zignal/Zignal.xcodeproj`:
 To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 - **Not audited.** Treat as experimental software. Outside reviewers and our own reviews
-  (the latest on December 1, 2026) went through `dev`; what they found is fixed, listed
-  below, or planned.
+  went through the code, the latest of them build 9 in December 2026; what they found is
+  fixed, listed below, or planned.
 - **On chain:** Zcash shielded transactions hide sender, recipient and amount. Your IP address
   and timing are a separate problem.
 - **Network privacy:** with Tor off, the server you use sees your IP address and which
@@ -875,19 +884,20 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   - NU8 closes the Sapling pool to new deposits. Zignal uses only the current shielded pool,
     so nothing changes for it.
   - The light server you use must run NU8-ready software, or syncing stops until it does.
-- **20-second blocks (ZIP 223):** a community poll on December 1, 2026 backed them. The
-  proposal is still a draft and is not part of NU8, so blocks stay 25 seconds apart. If it
-  is scheduled, Zignal needs a Zcash library that knows that upgrade (or sending stops
-  working) and the height clock's new block spacing (or block times drift by about a day
-  every four days). The restore screen's height check already allows for 20-second blocks.
+- **20-second blocks (ZIP 223):** planned for a later upgrade, NU7.1, which was reported to
+  have rough consensus on December 1, 2026. We found no activation date as of December 23,
+  so blocks stay 25 seconds apart for now. Before it activates, Zignal needs a Zcash library
+  that knows that upgrade (or sending stops working) and the height clock's new block
+  spacing (or block times drift by about a day every four days). The restore screen's height
+  check already allows for 20-second blocks.
 
 ## Roadmap
 
 - **Tor library update** past arti 0.44 to a current Arti, as soon as librustzcash builds
   with one (see Security notes).
 - **After NU8:** a Zcash library that reads version 7 transactions, on a current
-  librustzcash instead of Zignal's backport. If 20-second blocks (ZIP 223) are scheduled:
-  the height clock's new spacing, before they activate.
+  librustzcash instead of Zignal's backports. For 20-second blocks (ZIP 223): the height
+  clock's new spacing, before they activate.
 - **Hide which transactions the wallet reads.** Two ways are being measured: cover fetches,
   where the wallet also fetches other shielded transactions from the same blocks, in random
   order and after a random delay, so the server can't tell which one it wanted; and private
@@ -930,6 +940,7 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-09 | `aca4ec2` | The Tor library on arti 0.44; release `private-testing-6` |
 | 2026-12-15 | `81f7654` | "Tap to send again" on a later day; date, memos and status on every message |
 | 2026-12-15 | `cb38171` | Ready for NU8, on Zignal's public copy of librustzcash |
+| 2026-12-15 | `c225c56` | Release `private-testing-7` |
 | 2026-12-17 | `7166f67` | Build 8 core: protocol v0.4 (P-521 with ML-KEM-1024) beside v0.3 |
 | 2026-12-17 | `2215a93` | Build 8 in the app: every new chat on v0.4; delete chat; linking old chats |
 | 2026-12-18 | `c72659a` | Docs for build 8 and NU8; release `private-testing-8` |
@@ -938,6 +949,7 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-22 | `1bfafe5` | The standard fee of 1,000 zatoshis per action (ZIP 2009) |
 | 2026-12-22 | `19f0e28` | Fixes from the outside review of build 9 |
 | 2026-12-23 | `0519392` | Postage: ZEC for a new contact's first replies |
+| 2026-12-23 | `851cd17` | A Cancel button on every question before a lasting step; release `private-testing-10` |
 
 ## Credits
 
@@ -948,8 +960,7 @@ libraries:
   MIT, Znewco, Inc. (Zcash Open Development Lab), maintained in the `zcash` GitHub
   organization): wallet sync, keys, addresses and transactions. Release 3.0.0 is
   included in `vendor/` under its own MIT license, with Zignal's two fixes (and six more
-  changes since the Zecathon submission) and, on `dev` and `nu7`, its Rust layer rebuilt on
-  the NU7 crates, all
+  changes since the Zecathon submission) and its Rust layer rebuilt on the NU7 crates, all
   listed in `ZIGNAL-PATCHES.md`. It includes
   **[librustzcash](https://github.com/zcash/librustzcash)** (MIT/Apache-2.0) and
   **[arti](https://gitlab.torproject.org/tpo/core/arti)** (Tor in Rust, MIT/Apache-2.0).

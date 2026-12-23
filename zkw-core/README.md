@@ -30,6 +30,7 @@ cargo test
 | `tests/v04_session.rs` | v0.4 end to end: invite, first message, messages both ways and out of order, renewal of the post-quantum secret, a second chat with the same contact, invite end, deleting and ending a chat |
 | `tests/v04_persist.rs` | v0.4 saved state: a loaded inbox carries on exactly where the saved one was; damaged state is refused or harmless and never crashes |
 | `tests/v04_mutations.rs` | v0.4 invites and memos with one bit changed, cut short or made longer: nothing crashes, nothing damaged starts a chat or shows text that was not sent |
+| `tests/fuzz_receive.rs`, `tests/fuzz_v04.rs` | Robustness: changed and random memos and invites (and saved chats for v0.4); fails on any panic. `ZKW_FUZZ_ROUNDS` sets how many |
 | `tests/both.rs` | One profile with chats of both kinds, on state saved by the build 7 core (`tests/build7_state.json`): old chats carry on, the newer saved form, an older invite is refused, a replaced old chat is read-only, a chat the contact ended |
 
 ## Modules
