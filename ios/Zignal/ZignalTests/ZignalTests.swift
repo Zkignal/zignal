@@ -1247,6 +1247,10 @@ struct PostageTests {
         // Notes that cost as much to spend as they hold don't count.
         #expect(Postage.received(opening: last, among: outputs([1_000, 1_000, 1_000, 1_000, 1_000])) == nil)
         #expect(Postage.received(opening: last, among: outputs([1_999, 0, 0, 0, 0])) == nil)
+        // Nor do notes too small to pay for a message each, however many there are.
+        #expect(Postage.received(opening: last, among: outputs([1_001, 1_001, 1_001, 1_001, 1_001])) == nil)
+        #expect(Postage.received(opening: last, among: outputs([1_999, 1_999, 1_999, 1_999, 1_999])) == nil)
+        #expect(Postage.received(opening: last, among: outputs([2_000, 1_999, 2_000, 0, 0])) == 4_000)
         // Only this message's own outputs.
         #expect(Postage.received(opening: last, among: outputs([4_000, 0, 0, 0, 0])
             + [(memo: other[0], value: 900_000)]) == 4_000)
@@ -1255,6 +1259,35 @@ struct PostageTests {
         var ordinary = Data(repeating: 0, count: 512)
         ordinary.replaceSubrange(0..<5, with: [0xFF, 0x5A, 0x57, 0x03, 0x10])
         #expect(Postage.received(opening: ordinary, among: [(memo: ordinary, value: 50_000)]) == nil)
+    }
+
+    @Test func postageCountsAsNotesReadyToSpend() {
+        for size in Postage.sizes {
+            let total = Postage.total(messages: size)
+            #expect(Postage.notesReady(spendable: total, pending: 0, postage: [total]) == 5)
+        }
+        // Three of the five spent, their change (2,000 each) still confirming.
+        #expect(Postage.notesReady(spendable: 8_000, pending: 6_000, postage: [20_000]) == 2)
+        // The change is back: at least 4 notes (there are 5).
+        #expect(Postage.notesReady(spendable: 14_000, pending: 0, postage: [20_000]) == 4)
+        // Two contacts sent some.
+        #expect(Postage.notesReady(spendable: 40_000, pending: 0, postage: [20_000, 20_000]) == 10)
+        // Other ZEC in the wallet: nothing is claimed about it.
+        #expect(Postage.notesReady(spendable: 20_001, pending: 0, postage: [20_000]) == 0)
+        #expect(Postage.notesReady(spendable: 20_000, pending: 1, postage: [20_000]) == 0)
+        #expect(Postage.notesReady(spendable: 0, pending: 20_000, postage: [20_000]) == 0)
+        #expect(Postage.notesReady(spendable: 20_000, pending: 0, postage: []) == 0)
+        #expect(Postage.notesReady(spendable: 1, pending: 0, postage: [.max, .max]) == 1)
+    }
+
+    @Test func sendingAgainChecksWhatTheWalletHoldsNow() {
+        // 10 messages of postage (20,000), 10 kept (20,000) and the fee of 5 memos (6,000).
+        #expect(Postage.again(total: 20_000, spendable: 46_000, memos: 5) == .same)
+        #expect(Postage.again(total: 20_000, spendable: 45_999, memos: 5) == .onlyWithout)
+        #expect(Postage.again(total: 20_000, spendable: 6_000, memos: 5) == .onlyWithout)
+        #expect(Postage.again(total: 20_000, spendable: 5_999, memos: 5) == .notEnough)
+        #expect(Postage.again(total: 100_000, spendable: 126_000, memos: 5) == .same)
+        #expect(Postage.again(total: 100_000, spendable: 125_999, memos: 5) == .onlyWithout)
     }
 
     @Test func outputsKeepTheirValues() throws {
@@ -2391,6 +2424,17 @@ struct ChatReadinessTests {
 
     @Test func tooLittleToSplitNamesTheMinimum() {
         #expect(ChatReadiness.assess(spendable: 50_000, pending: 0, preparedNoteValue: nil) == .notEnough(minimum: 105_000))
+    }
+
+    @Test func postageIsReadyWithoutASplit() {
+        for total: Int64 in [20_000, 50_000, 100_000] {
+            #expect(ChatReadiness.assess(spendable: total, pending: 0, preparedNoteValue: nil, postage: [total]) == .ready(messages: 5))
+            #expect(ChatReadiness.assess(spendable: 0, pending: total, preparedNoteValue: nil, postage: [total]) == .confirming)
+        }
+        // Mostly used up, or topped up from elsewhere: as without postage.
+        #expect(ChatReadiness.assess(spendable: 4_000, pending: 0, preparedNoteValue: nil, postage: [20_000]) == .notEnough(minimum: 105_000))
+        #expect(ChatReadiness.assess(spendable: 60_000, pending: 0, preparedNoteValue: nil, postage: [20_000]) == .notEnough(minimum: 105_000))
+        #expect(ChatReadiness.assess(spendable: 300_000, pending: 0, preparedNoteValue: nil, postage: [20_000]) == .prepare)
     }
 }
 

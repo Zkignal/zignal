@@ -50,9 +50,13 @@ final class ProfileSession {
     var chatReadiness: ChatReadiness? {
         guard let wallet else { return nil }
         return ChatReadiness.assess(spendable: wallet.spendable, pending: wallet.pending,
-                                    preparedNoteValue: preparedNoteValue)
+                                    preparedNoteValue: preparedNoteValue,
+                                    postage: messages.compactMap { $0.outgoing ? nil : $0.postage })
     }
     var errorText: String?
+    /// A failed first message whose postage the wallet can't cover any more: the chat asks
+    /// whether to send it without. Set by `retry`, cleared when the question is answered.
+    var postageShort: UUID?
 
     /// Wallet transactions remembered as already read. Older ones drop off; zkw-core's replay
     /// protection still rejects anything that comes back.
@@ -483,7 +487,10 @@ final class ProfileSession {
     /// dropped by the contact's replay protection, so it never shows twice. On another day than
     /// the one the memos were made on, the text is encrypted again as a new message first: the
     /// contact's phone wouldn't read the old memos any more (`SendAgain.needsNewMessage`).
-    func retry(_ id: UUID) async {
+    ///
+    /// Postage saved with the message goes out again only if the wallet still covers it
+    /// (`Postage.again`). `withoutPostage`: the user chose to leave it out.
+    func retry(_ id: UUID, withoutPostage: Bool = false) async {
         guard !isClosed, !retrying.contains(id), let message = messages.first(where: { $0.id == id }),
               message.status == .failed, let memos = message.pendingMemos,
               let address = try? inbox.contactAddress(peer: message.peer) else { return }
@@ -558,6 +565,28 @@ final class ProfileSession {
         if let expires = current.inviteExpires, now &+ 3_600 > expires {
             errorText = ZignalError.inviteExpired.errorDescription
             return
+        }
+        if let total = current.postage {
+            switch Postage.again(total: total, spendable: wallet.spendable, memos: saved.count) {
+            case .notEnough:
+                errorText = ZignalError.notEnoughFunds.errorDescription
+                return
+            case .onlyWithout where !withoutPostage:
+                postageShort = id
+                return
+            case .same, .onlyWithout:
+                break
+            }
+            if withoutPostage {
+                updateMessage(id) { $0.postage = nil }
+                do {
+                    try save() // saved before anything leaves the phone, as in `send`
+                } catch {
+                    updateMessage(id) { $0.postage = total }
+                    report(error)
+                    return
+                }
+            }
         }
         var outgoing = saved
         if SendAgain.needsNewMessage(firstMemo: first, taggedAt: current.taggedAt, now: now) {

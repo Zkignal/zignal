@@ -231,9 +231,23 @@ struct ConversationView: View {
         } message: {
             Text("Its messages and keys are erased from this phone. Nothing is sent.")
         }
+        .alert("Send without postage?", isPresented: asksWithoutPostage, presenting: session.postageShort) { id in
+            Button("Send without postage") {
+                Task { await session.retry(id, withoutPostage: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This wallet can't cover the postage any more and still send about 10 messages of its own. The message can go out without it. Or cancel, add funds and try again.")
+        }
         // Messages count as seen while this chat is on screen (see `ProfileSession.chatOpened`).
         .onAppear { session.chatOpened(peer) }
         .onDisappear { session.chatClosed(peer) }
+    }
+
+    /// True while a failed first message of this chat waits for an answer about its postage.
+    private var asksWithoutPostage: Binding<Bool> {
+        Binding(get: { session.messages(with: peer).contains { $0.id == session.postageShort } },
+                set: { if !$0 { session.postageShort = nil } })
     }
 
     /// In place of the text box, for a chat that can't be sent in any more.

@@ -909,7 +909,9 @@ enum ChatReadiness: Equatable, Sendable {
     /// With at least this many spendable notes, a split isn't worth its fee.
     static let readyAt = 3
 
-    static func assess(spendable: Int64, pending: Int64, preparedNoteValue: Int64?) -> ChatReadiness {
+    /// `postage`: what arrived as postage with chats this profile still has (`Postage.received`).
+    static func assess(spendable: Int64, pending: Int64, preparedNoteValue: Int64?,
+                       postage: [Int64] = []) -> ChatReadiness {
         if let value = preparedNoteValue, value > 0 {
             let now = Int(spendable / value)
             if now >= readyAt { return .ready(messages: now) }
@@ -918,6 +920,9 @@ enum ChatReadiness: Equatable, Sendable {
         }
         let minimum = PrepareSplit.minimum(count: target)
         if spendable >= minimum { return .prepare }
+        // Too little to split, but postage arrives split already.
+        let notes = Postage.notesReady(spendable: spendable, pending: pending, postage: postage)
+        if notes >= readyAt { return .ready(messages: notes) }
         return pending > 0 ? .confirming : .notEnough(minimum: minimum)
     }
 }
@@ -1033,13 +1038,14 @@ enum Postage {
 
     /// The postage that came with a chat's first message, from what the wallet received and never
     /// from anything the message says. `opening`: the memo that completed the message. Counts the
-    /// outputs that carried that same message, and only notes worth more than it costs to spend
-    /// them. Nil if it doesn't pay for one message.
+    /// outputs that carried that same message, and only notes that each pay for a message of
+    /// their own: smaller ones can add up to an amount that no message can be paid from. Nil if
+    /// none does.
     static func received(opening memo: Data, among outputs: [(memo: Data, value: Int64)]) -> Int64? {
         guard ZkwMemo.opensChat(memo) else { return nil }
         let whole = [UInt8](memo)
         let total = outputs.reduce(Int64(0)) { sum, output in
-            guard ZkwMemo.opensChat(output.memo), output.value > PrepareSplit.feePerAction else { return sum }
+            guard ZkwMemo.opensChat(output.memo), output.value >= messageFee else { return sum }
             let part = [UInt8](output.memo)
             // Same version, tag, number of parts and message ID (zkw-core, `envelope.rs`).
             guard part[3] == whole[3], part[5..<13] == whole[5..<13], part[14..<23] == whole[14..<23] else { return sum }
@@ -1047,6 +1053,38 @@ enum Postage {
             return overflow ? sum : next
         }
         return messages(total: total) > 0 ? total : nil
+    }
+
+    /// At least this many notes are ready to spend in a wallet that holds nothing but postage,
+    /// each at most one part of the postage it came with. 0 when the wallet holds more than
+    /// arrived as postage: then the other notes' sizes aren't known.
+    static func notesReady(spendable: Int64, pending: Int64, postage: [Int64]) -> Int {
+        let arrived = postage.reduce(Int64(0)) { sum, total in
+            let (next, overflow) = sum.addingReportingOverflow(total)
+            return overflow ? .max : next
+        }
+        guard spendable > 0, pending >= 0, spendable <= arrived, pending <= arrived - spendable,
+              let part = postage.map({ $0 / Int64(notes) }).max(), part >= messageFee else { return 0 }
+        let count = spendable / part + (spendable % part == 0 ? 0 : 1)
+        return Int(min(count, Int64(notes * postage.count)))
+    }
+
+    /// What sending a failed first message with postage again can do.
+    enum Again: Equatable, Sendable {
+        /// The postage is covered as when it was confirmed: the same amount goes out.
+        case same
+        /// The message can still go out, but not with its postage and 10 messages' worth kept.
+        case onlyWithout
+        /// Not even the message can be paid for.
+        case notEnough
+    }
+
+    /// The rule of `isCovered` once more, on what the wallet holds now: ZEC may have been spent
+    /// in other chats since the first try.
+    static func again(total: Int64, spendable: Int64, memos: Int) -> Again {
+        guard spendable >= firstMessageFee(memos: memos) else { return .notEnough }
+        return isCovered(messages: messages(total: total), keeping: 10, spendable: spendable, memos: memos)
+            ? .same : .onlyWithout
     }
 
     /// "Postage from Sam: about 25 messages", or "Postage for Sam: ..." on the sender's side. Nil
