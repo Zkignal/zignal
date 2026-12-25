@@ -128,5 +128,9 @@ private extension ScanAction {
         errorMsg.contains("The parent hash of proposed block does not correspond to the block hash at height")
         || errorMsg.contains("Block height discontinuity at height")
         || errorMsg.contains("note commitment tree size provided by a compact block did not match the expected size at height")
+        // Zignal patch: two more continuity errors, new in zcash_client_backend 0.26
+        // (`ScanError::BlockHashMismatch` and `ScanError::CommitmentTreeConflict`).
+        || (errorMsg.contains("The block at height") && errorMsg.contains("but the wallet recorded"))
+        || errorMsg.contains("conflicts with the wallet's note commitment tree at")
     }
 }

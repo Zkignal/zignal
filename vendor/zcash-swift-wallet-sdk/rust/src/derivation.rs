@@ -207,6 +207,7 @@ pub unsafe extern "C" fn zcashlc_get_typecodes_for_unified_address_receivers(
             .into_iter()
             .map(|receiver| match receiver {
                 unified::Receiver::P2pkh(_) => unified::Typecode::P2PKH,
+                unified::Receiver::PqP2sh(_) => unified::Typecode::PQ_P2SH,
                 unified::Receiver::P2sh(_) => unified::Typecode::P2SH,
                 unified::Receiver::Sapling(_) => unified::Typecode::SAPLING,
                 unified::Receiver::Orchard(_) => unified::Typecode::ORCHARD,
@@ -519,7 +520,7 @@ pub unsafe extern "C" fn zcashlc_get_transparent_receiver_for_unified_address(
             Err(e) => return Err(anyhow!("Invalid Zcash address: {}", e)),
         }?;
 
-        if let Some(taddr) = ua.0.transparent() {
+        if let Some(taddr) = ua.0.transparent().and_then(|t| t.legacy()) {
             let taddr = match taddr {
                 TransparentAddress::PublicKeyHash(data) => {
                     ZcashAddress::from_transparent_p2pkh(network, *data)

@@ -34,32 +34,13 @@ releases came out on October 21-22, 2026.
   - Patch releases with security fixes: `tokio` 1.53.3 (RUSTSEC-2026-0386), and, used by arti,
     the Tor client, `zstd` 0.13.4, `zstd-safe` 7.4.0, `zstd-sys` 2.1.2 (RUSTSEC-2026-0391,
     -0398, -0403, -0410) and `event-listener` 5.4.2 (RUSTSEC-2026-0221).
-  - RustSec advisories left in `Cargo.lock` (December 9, 2026; the README's Security notes
-    also list the crates marked unmaintained):
-    - through arti, the Tor client (on for new profiles), with no compatible fix: `rsa`
-      (RUSTSEC-2023-0071; the Marvin attack targets private-key decryption, and a Tor client
-      only verifies signatures) and `crypto-bigint` (RUSTSEC-2026-0387; SSH key parsing for
-      onion services, which Zignal doesn't use). They clear when arti moves to newer versions;
-    - `libsqlite3-sys` 0.35.0 (RUSTSEC-2026-0459): the bundled SQLite can return uninitialized
-      memory when it opens a database together with a crafted `-wal` file. Only the app writes
-      these databases (the wallet's and Tor's), inside its own container. The fix
-      (`libsqlite3-sys` 0.39 with `rusqlite` 0.41) needs newer releases of librustzcash and
-      arti: `zcash_client_sqlite` 0.23, `libzcashlc` and `tor-dirmgr` 0.44 use `rusqlite` 0.37;
-    - `rustix` 1.1.4 (RUSTSEC-2026-0486, informational): unsound when an extended-attribute
-      call gets an empty buffer. It comes in through `tempfile` (used by arti and
-      `libzcashlc`); Zignal makes no such call. Version 1.1.6 fixes it and is a compatible
-      update; it isn't in the lock yet;
-    - `url` 2.5.8 (RUSTSEC-2026-0592): `Url::origin()` on a URL with thousands of nested
-      `blob:` prefixes overflows the stack. It comes in through arti; neither Zignal nor
-      `rust/` calls `origin()`. Version 2.5.9 fixes it and is a compatible update; it isn't
-      in the lock yet;
-    - `serde_json` 1.0.151 (RUSTSEC-2026-0649, -0650, -0659): crafted JSON can overflow the
-      stack, skip validation or produce a broken error message. `rust/` parses JSON from
-      outside only in the exchange-rate and voting calls, which Zignal doesn't use. Version
-      1.0.157 fixes all three and is a compatible update; it isn't in the lock yet;
-    - `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620): wrong results in its AVX-512 backend,
-      which only x86-64 builds with nightly Rust use. This library is built for arm64.
-  - EIP-681 parsing and the Orchard-to-Ironwood pool migration are left out; Zignal doesn't use
+  - RustSec advisories left in `Cargo.lock` (December 24, 2026; the README's Security notes
+    also list the crates marked unmaintained): through arti, the Tor client (on for new
+    profiles), with no compatible fix: `rsa` (RUSTSEC-2023-0071; the Marvin attack targets
+    private-key decryption, and a Tor client only verifies signatures) and `crypto-bigint`
+    (RUSTSEC-2026-0387; SSH key parsing for onion services, which Zignal doesn't use). They
+    clear when arti moves to newer versions.
+- EIP-681 parsing and the Orchard-to-Ironwood pool migration are left out; Zignal doesn't use
     them. `rust/src/eip681.rs` and `rust/src/migration.rs` are stubs that
     `Scripts/gen_stubs.py` generates from the upstream files of the same name: same C
     declarations, and each call reports "not supported in this build". About 13,000 lines of
@@ -108,11 +89,11 @@ couldn't send or fetch with Tor on. `zcash_client_backend` 0.25.0 from crates.io
   version is the one in librustzcash's lock file at that commit, except `pin-project-lite`
   0.2.19: every 0.2.x version from 0.2.7 to 0.2.18 has been yanked. `ipnet`, new with this
   update, is held at 2.12.2, the version upstream built with, not the 2.12.3 released a few
-  days before. Nothing else was moved, so the compatible updates named above (`url`,
-  `rustix`, `serde_json`) are still to come.
+  days before. Nothing else was moved; the compatible updates of `url`, `rustix` and
+  `serde_json` came with the 0.26 update below.
 - arti 0.44 is Arti 2.5.0 of June 30, 2026. Three Arti releases since then fixed security
-  issues; the README's Security notes ("Tor library version") say which. They need a newer
-  librustzcash.
+  issues; the README's Security notes ("Tor library version") say which. (The update to
+  Arti 0.49 below has them.)
 
 ## NU8: the librustzcash crates come from Zignal's public copy
 
@@ -165,7 +146,90 @@ says what was taken and what was left out. Not taken: the pool-migration part of
 request (this build leaves that crate out) and upstream's new wallet tests.
 
 Files: `Cargo.toml`, `Cargo.lock` and this file. No Swift or Rust source of the SDK changes.
-Not on the `nu7` branch.
+Not on the `nu7` branch. (The 0.26 update below replaces these pins.)
+
+## librustzcash 0.26
+
+**Problem.** The NU8 and fee changes above were backports onto the 0.25.0 line, which upstream
+no longer develops. `zcash_client_backend` 0.26.0 (December 16, 2026) has the Arti 0.44 move,
+NU8 and the ZIP 2009 fee itself.
+
+**Change.**
+- `Cargo.toml`, `Cargo.lock`: the NU8 and fee pins are gone; the released versions have both. (The
+  pins to Zignal's copy that are there now are for the Tor update, next section.) zcash_protocol 0.12.1, zcash_address 0.15.1, zcash_transparent 0.13.1,
+  zcash_primitives 0.32.1, zcash_proofs 0.32.0, zcash_keys 0.18.1, zcash_script 0.7.1,
+  zcash_client_backend 0.26.0, zcash_client_sqlite 0.24.0, pczt 0.11.0, orchard 0.17.0 and the
+  crates they need. `sapling-crypto` is held at 0.10.0, the version upstream's release was
+  built with; 0.10.1 came out on December 23, 2026.
+- Compatible updates that fix advisories: `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650,
+  -0659), `url` 2.5.9 with `form_urlencoded` 1.2.3 (RUSTSEC-2026-0592) and `rustix` 1.1.6
+  (RUSTSEC-2026-0486); and `serde` 1.0.230, because 1.0.229 was withdrawn (yanked).
+- `rust/src/lib.rs`, `rust/src/derivation.rs`, `rust/src/migration_turnstile.rs`: the calls
+  follow the new crate APIs. The C header is byte for byte the one before.
+  - Transactions are bounded at 320,000 bytes, the relay limit of ZIP 273 (the crates' default).
+  - Requests about post-quantum transparent receivers are left out of
+    `zcashlc_transaction_data_requests`: the C interface can't carry them, and this build
+    creates none.
+  - `zcashlc_set_custom_network` refuses heights that go down from one upgrade to the next.
+  - An upstream unit test that didn't compile since NU7 was added does again.
+- `Model/ScanRange.swift`: the new scan priority 55 (`ScanPriority::Anchor`). The wallet database
+  returns it after every update of the chain tip, and the SDK stops the app at a priority it
+  doesn't know.
+- `Block/Actions/ScanAction.swift`: two more scan errors that a rewind solves
+  (`ScanError::BlockHashMismatch`, `ScanError::CommitmentTreeConflict`).
+
+**What changes for a wallet.** Its database is upgraded once, at the first start, without the
+seed; an older version can't open it afterwards. While a wallet is three or more blocks behind,
+its ZEC counts as pending instead of spendable, until it has caught up. Unchanged: transaction
+version 6, an expiry of 120 blocks after the target height, and the fee. The crates also know
+post-quantum transparent addresses (ZIP 333). Holding ZEC at one needs a feature that isn't
+turned on here, and Zignal gives out and pays shielded (Orchard) addresses only.
+
+**Checked.** The 22 crates that changed with 0.26 (21 of them against their public source, file
+by file), and the seven updates the same way. Upstream's own tests for 13 crates (2,669). 399
+wallet files written by the previous version, upgraded: the same accounts, notes, memos,
+transactions and balances. This layer's C calls on 60 of them.
+
+Files: `Cargo.toml`, `Cargo.lock`, the three Rust and two Swift files named above, and this
+file. Not on the `nu7` branch.
+
+## The Tor client moves to arti 0.49, and SQLite to 3.54.1
+
+**Problem.** Arti 2.6 to 2.9 (arti-client 0.45 to 0.49) fixed security issues, one of them rated
+high by the Tor Project (TROVE-2026-047), and the bundled SQLite had RUSTSEC-2026-0459.
+librustzcash 0.26 is built on arti 0.44 and `rusqlite` 0.37, and the two have to move together
+(https://github.com/zcash/librustzcash/issues/3246). Upstream merged both updates into `main` on
+December 24, 2026; no release has them yet.
+
+**Change.**
+- `Cargo.toml`, `Cargo.lock`: the 14 librustzcash crates come from commit
+  `43fdac0a65a3fb913d5e66e3c54caea046b7824e`, branch `zignal/arti-049-on-zcb-0.26.0` of
+  https://github.com/Zkignal/librustzcash. That is commit
+  `799b3a02eff51936c81f1f67a1c9ac5934b609c0` (the `zcash_client_sqlite` 0.24.0 release) plus three
+  commits from upstream's `main`, unchanged: `e7bcc6e25` (Rust 1.92 or newer), `f659ba50d`
+  (arti 0.49) and `5a244cc48` (`rusqlite` 0.42), and a notice file. Zignal goes back to crates.io
+  when a release has them.
+- This crate's own `rusqlite`, `schemerz-rusqlite`, `fs-mistrust` and `tor-rtcompat` move with
+  them. `xz2` is replaced by `liblzma`, which arti uses now; as before, it is listed only so that
+  the C library is built in instead of looked for on the phone.
+- No Rust or Swift source of this SDK changes, and the C header is byte for byte the one before.
+- `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620) leaves the lock file with this update, and
+  `libsqlite3-sys` 0.40 has the fix for RUSTSEC-2026-0459.
+- Versions: mostly those of upstream's lock file; the five `toml` crates are slightly newer. Where
+  the newest release was only days old, the one before it was taken (`tokio` 1.54.2, `zstd`
+  0.14.5 and others). `libc` stays at 0.2.189 (with `mio` 1.2.2): from 0.2.190 on, `libc` offers
+  `proc_pidinfo` on macOS only, and `sysinfo` 0.38.4, which arti uses, needs it on iOS too.
+  `schemerz-rusqlite` 0.420.0, of December 24, is the only version for `rusqlite` 0.42.
+
+**Checked.** All 125 new package versions: the fingerprint against the registry, build scripts
+and text; 77 of them file by file against their public source. The other 48 (arti's own crates
+and three more, whose repositories the build machine couldn't reach) have the fingerprints in
+upstream's lock file. Upstream's own tests for 13 crates
+(2,670) and the 399 wallet files of the 0.26 check, with `libc` 0.2.191 and `mio`
+1.2.5. With the versions in the lock file: the C calls on 60 of those wallets, and a compile
+check of every crate for the iPhone and the Simulator.
+
+Files: `Cargo.toml`, `Cargo.lock` and this file. Not on the `nu7` branch.
 
 ## Fix: `stop()` could be undone by the SDK itself
 
