@@ -2,9 +2,10 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know. Updated December 23, 2026:
-note 6 has the current fee, what it took to move to it, and where 20-second blocks stand;
-note 8 covers the build 8 protocol. Note 7 (NU8) is from December 17.
+note says what we saw, where the code is, and what we don't know. Updated December 28, 2026:
+note 3 has the current Arti and how to build librustzcash with it, note 7 what replaced our
+NU8 backport, and note 9 is new: what a message transaction shows. Notes 6 and 8 are from
+December 23.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -157,16 +158,24 @@ Read from the source of SDK 3.0.0 as Zignal builds it. With Tor turned on:
   the SDK's Rust layer moved to 0.44 in December 2026, by taking the librustzcash crates
   from librustzcash commit `9a3ffd33`: the `zcash_client_backend` 0.25.0 release plus the one
   commit that raises Arti. If yours is on 0.43, look at it too.
-- **Arti 0.44 is Arti 2.5.0, of June 30, 2026.** It is the newest Arti any librustzcash
-  builds with: `main` moved to it on December 9, 2026. Arti 2.7.0 (October 1, 2026; arti
-  0.47) fixed an issue the Tor Project rates high in how half-closed streams are handled
-  (TROVE-2026-047: memory use and a "dropped cells" side channel) and five it rates medium,
-  four of them in how a client downloads and reads the directory (TROVE-2026-028, -029,
-  -046, -048). Arti 2.8.0 and 2.9.0 added low-severity fixes, dependency updates and a
-  changed list of directory authorities. A wallet that uses librustzcash's Tor support
-  doesn't have these fixes until librustzcash builds with a newer Arti
-  ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)). The details
-  are in [Arti's changelog](https://gitlab.torproject.org/tpo/core/arti/-/blob/main/CHANGELOG.md).
+  Zignal is on 0.49 now (next point).
+- **Move past Arti 0.44 if you can.** Arti 0.44 is Arti 2.5.0 of June 30, 2026, and it is what
+  `zcash_client_backend` 0.26.0 builds with. Arti 2.7.0 (October 1, 2026; arti 0.47) fixed an
+  issue the Tor Project rates high in how half-closed streams are handled (TROVE-2026-047:
+  memory use and a "dropped cells" side channel) and five it rates medium, four of them in how
+  a client downloads and reads the directory (TROVE-2026-028, -029, -046, -048). Arti 2.8.0
+  and 2.9.0 added low-severity fixes, dependency updates and a changed list of directory
+  authorities. The details are in
+  [Arti's changelog](https://gitlab.torproject.org/tpo/core/arti/-/blob/main/CHANGELOG.md).
+- **How we did it.** Arti and librustzcash's SQLite have to move together, because both link the
+  same C library ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)).
+  Upstream merged both updates into `main` on December 24, 2026; as of December 27 no release
+  had them. We put those commits, unchanged, on top of the 0.26 release:
+  [Zkignal/librustzcash, branch
+  `zignal/arti-049-on-zcb-0.26.0`](https://github.com/Zkignal/librustzcash/tree/zignal/arti-049-on-zcb-0.26.0).
+- **A trap on iOS:** `sysinfo` 0.38.4, which Arti uses, calls `proc_pidinfo`, and `libc` offers
+  that on macOS only from 0.2.190 on. The build works on Linux and macOS and fails for iPhone.
+  Holding `libc` at 0.2.189 fixes it.
 
 ## 4. Swift SDK 3.0.0 after NU7
 
@@ -250,8 +259,9 @@ offers to send again on "expired" can otherwise pay twice. Ours is `TransactionE
 per action from block 3,590,000 (November 19, 2026). Wallets move to it at different times,
 and the fee is public, so until most have moved, the fee shows which rule a wallet follows.
 Zignal moved on December 22, 2026: a one-memo message costs 2,000 zatoshis, measured on an
-iPhone. Upstream released the change in `zcash_client_backend` 0.26.0; we took three commits
-of it back to 0.25.0, in [Zkignal/librustzcash, branch
+iPhone. Upstream released the change in `zcash_client_backend` 0.26.0, which Zignal uses
+since December 25. Before that we took three commits of it back to 0.25.0, in
+[Zkignal/librustzcash, branch
 `zignal/fee-on-zcb-0.25.0`](https://github.com/Zkignal/librustzcash/tree/zignal/fee-on-zcb-0.25.0).
 If your app works out a fee itself (ours did, to split a balance into notes), change it in
 the same step: a fixed 5,000 in the app is easy to miss.
@@ -281,7 +291,8 @@ a version 7 transaction.
   onto the commit we build from, and published the result:
   [Zkignal/librustzcash, branch `zignal/nu8-on-zcb-0.25.0`](https://github.com/Zkignal/librustzcash/tree/zignal/nu8-on-zcb-0.25.0).
   It doesn't read version 7 transactions, NU8's new format; versions 5 and 6 stay valid
-  after NU8.
+  after NU8. `zcash_client_backend` 0.26.0 (December 16) has NU8 and version 7, and replaced
+  our backport on December 25.
 - **Don't tie a check to one upgrade's branch ID.** Swift SDK 3.0.0 refuses a light server
   that serves no Ironwood data, but only while the server's consensus branch ID is NU6.3's
   own (`ValidateServerAction`). So the check stopped running at NU7, and nobody had turned
@@ -331,3 +342,55 @@ answer when they could differ.
 
 **Limits.** Not coverage-guided (no cargo-fuzz in our build), and the SDK's own parsers
 aren't fuzzed.
+
+## 9. What a message transaction shows, measured
+
+**The question** came from a reader on the Zcash forum: do two messages of different lengths
+look the same on chain?
+
+**What we did.** [`tools/tx-shape`](../tools/tx-shape/tests/shape.rs) makes real memos with the
+messaging core, writes the payment request the way the app does, and lets the app's wallet
+library (librustzcash 0.26) build and prove the whole transaction in a test wallet, on a test
+chain with NU8 active. It then compares everything anyone can read: transaction version, pools,
+number of actions, fee, size, proof size, flags, value balance, lock time and expiry height.
+Run on December 28, 2026.
+
+| Message | Actions | Fee (ZEC) | Transaction size |
+|---|---|---|---|
+| 1, 100 or 362 bytes of text | 2 | 0.00002 | 9,166 bytes |
+| 363 or 849 bytes | 3 | 0.00003 | 12,322 bytes |
+| 4,000 bytes, the longest | 10 | 0.0001 | 34,414 bytes |
+| A chat's first message, 1 or 318 bytes | 6 | 0.00006 | 21,790 bytes |
+| The same with 0.0002 or 0.001 ZEC of postage | 6 | 0.00006 | 21,790 bytes |
+
+Within each row, every field was the same. So a short text doesn't show its length, a long one
+shows it in steps of 487 bytes, and postage doesn't show. The first two sizes are also what we
+saw on mainnet: the two transactions fetched for note 1 were 9,166 and 12,322 bytes.
+
+**What we found: the balance can show.** The same 1-byte message, from wallets that hold
+different notes:
+
+| The wallet holds | Actions | Fee (ZEC) |
+|---|---|---|
+| One note of 0.2 ZEC or less | 2 | 0.00002 |
+| One of 0.25 | 3 | 0.00003 |
+| Two of 0.125 (one of 0.25 after its first message) | 2 | 0.00002 |
+| One of 0.35 | 4 | 0.00004 |
+| One of 0.5, or one of 5 | 5 | 0.00005 |
+| Four of 0.2 | 2 | 0.00002 |
+| Five of 0.002 (after "Prepare") | 2 | 0.00002 |
+| Ten of 0.000012 | 5 | 0.00005 |
+
+The cause is the change strategy the Swift SDK gives the wallet library (`zip317_helper` in
+`rust/src/lib.rs`): aim for four notes of at least 0.1 ZEC and split change to get there. That
+is useful in a wallet, because several payments can then go out in a row. In a messenger it
+makes some messages stand out, and it says that the sender has at least 0.2 ZEC. It lasts until
+the balance is split, normally one message. We had assumed that one short message is always two
+actions; only the test on whole transactions showed otherwise. If your app sends memos
+through this SDK, check the same. The Android SDK's source has the same setting (read on
+December 28, 2026; we haven't tested it). Build 11 still does this.
+
+**Limits.** One library version and a test chain, not mainnet. The test compares what can be
+read, not timing: when messages are sent, how often, and what the light server sees are outside
+it. The random and encrypted fields (nullifiers, commitments, ciphertexts, proofs) aren't tested
+for being indistinguishable; that rests on Zcash's own design.

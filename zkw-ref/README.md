@@ -66,7 +66,7 @@ other. The rest of this page describes v0.3.
 - Python can't zeroize memory. The Rust core wipes message keys, chain keys and vault keys
   after use.
 - Argon2id parameters should be tuned on a real iPhone (target about 0.5 s).
-- Multi-device and groups are out of scope for the hackathon.
+- One device per profile, and chats between two people: nothing else is in the protocol.
 - Zcash plumbing (building the shielded transaction, reading memos) is the wallet's job.
   This code only produces and consumes 512-byte memos.
 

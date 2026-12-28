@@ -7,10 +7,11 @@ implementations must agree exactly.
 Two protocols live here, and they cannot read each other:
 
 - **v0.3** (builds 1 to 7): X25519 with ML-KEM-768, memo version 2. Chats made with it keep it.
-- **v0.4** (build 8), in `src/v04`: P-521 with ML-KEM-1024, SHA-512, a fresh ML-KEM-1024 secret
-  mixed into the ratchet as the chat goes on, memo version 3. It is checked against the Python
-  model `../zkw-ref/zkw/v04.py`. It has had no outside review, and the two libraries it rests
-  on (`p521`, `ml-kem`) say they have never been independently audited.
+- **v0.4** (build 8), in `src/v04`: P-521 with ML-KEM-1024, SHA-512, a fresh ML-KEM-1024
+  secret mixed into the ratchet as the chat goes on, memo version 3. It is checked against
+  the Python model `../zkw-ref/zkw/v04.py`. An outside reviewer has read it (December 2026;
+  what they found is fixed), but it has had no independent audit, and the two libraries it
+  rests on (`p521`, `ml-kem`) say they have never had one either.
 
 `src/both.rs` holds one profile's chats of both kinds.
 

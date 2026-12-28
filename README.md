@@ -25,28 +25,19 @@ collect, and what they don't.
 
 ## What's new
 
-Newest first. [CHANGELOG.md](CHANGELOG.md) has every change with its commits.
+The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list, and
+[CHANGELOG.md](CHANGELOG.md) has every change in detail, with its commits.
 
 | Date | Change |
 |---|---|
+| Dec 28 | **Zignal says when the network looks paused, or its server can't be reached.** When no new block has come for 30 minutes, the wallet row says "Network paused" instead of "Up to date", and the chat list says what that means. When the server can't be reached, the row says so in a few words, with what to do in small print. Messages can still be sent during a pause: they wait. (`7d7cd64` `5bf2710`) |
+| Dec 25 | **Fixes from an outside review of build 10.** Postage received counts only what can pay for a message. Sending a failed first message again checks that the wallet still covers its postage, and otherwise asks whether to send it without. (`50de063`) |
+| Dec 25 | **A current Tor library, and the wallet library on librustzcash 0.26.** Tor moves from arti 0.44 to 0.49, which fixes the security issues this README listed for the older version. Each wallet's database is upgraded once, at the first start. While the wallet is a few blocks behind, its ZEC shows as confirming until it has caught up. (`9d23ee7`) |
 | Dec 23 | **Every "are you sure" box shows Cancel.** iOS 26 and later had left the button out when sending postage, starting a chat over, deleting a chat or linking an older one. (`851cd17`) |
 | Dec 23 | **Postage for a new contact.** Whoever scans or pastes an invite can add a little ZEC to the chat's first message, about 10, 25 or 50 messages' worth, so the new contact can answer without buying any first. It's off until turned on, asks once more with the amount, and is offered once per new contact. A Zignal invite never asks for ZEC: a code that does is refused with a warning. (`0519392`) |
 | Dec 22 | **Messages cost a fifth of what they did.** Zignal pays the network's current standard fee, 1,000 zatoshis per action: 0.00002 ZEC for a one-memo message instead of 0.0001. (`1bfafe5`) |
 | Dec 22 | **Fixes from an outside review of build 9.** The most important: a contact could make its own chat with you stop working and its saved data grow. No message, key or ZEC was exposed. (`19f0e28`) |
 | Dec 20 | **Post-quantum seal on the phone.** On iOS 26 and later, the PIN vault and the device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024; opening needs both. Phones that have Zignal move at the next unlock; earlier iOS versions keep the P-256 seal. Network shows which seal the phone uses. The invite screens no longer say that both scanning breaks a chat (build 8 fixed that). (`de7e5b1`) |
-| Dec 17 | **Build 8 encryption for every new chat.** New invites and chats use P-521 with ML-KEM-1024 (FIPS 203's largest size), SHA-512, and fresh ML-KEM-1024 secrets mixed into the ratchet as the chat goes on, carried in the memos' spare space. Invite keys are made for one invite and erased once it is used or its 7 days end. Chats made before keep working on the earlier protocol; an invite made by an older version is refused with a message to ask for a new one. (`7166f67` `2215a93`) |
-| Dec 17 | **Delete chat.** In Contact info: Delete (erases the chat from this phone and sends nothing) or Delete and inform contact (one memo tells the contact's phone the chat has ended; it then shows it as ended). An old chat can be linked to a new chat with the same person and becomes read-only. The mark is now "Verified in person" and is kept per chat. (`2215a93`) |
-| Dec 17 | **NU8 is live.** It activated at mainnet block 3,685,000 on December 17. Zignal synced past it and sent and received messages after it. (`cb38171`) |
-| Dec 15 | **Ready for the NU8 network upgrade.** NU8 activates at Zcash mainnet block 3,685,000, expected on December 17, 2026. The wallet library now knows the upgrade, so Zignal keeps syncing and sending after that block; earlier versions stop syncing there until they are updated. A light server that serves no data for the current shielded pool is refused again, a check that had been off since NU7. (`cb38171`) |
-| Dec 15 | **"Tap to send again" on a later day writes the message again.** A message's memos carry the day they were written on, and a contact's phone reads them only within a day of it. Once no copy can be mined any more and the day has changed, the text is encrypted again with the new day's tag, so it is read. Every message now shows its date, memo count and status, and a name typed for an invite is saved as it is typed. (`81f7654`) |
-| Dec 9 | **The Tor library moves to arti 0.44.** With 0.43, Tor could fail to connect when the Tor network's consensus lacked one line, and Zignal then couldn't reach its server over Tor. (`aca4ec2`) |
-| Dec 3 | **Name a contact as the chat starts.** An optional Name field on the Add contact screen, and "Who is this invite for?" on the invite screen. Names stay on the phone and are never sent. (`1c75271`) |
-| Dec 3 | **"Tap to send again" can't pay twice after a long pause.** A sent message counts as expired only once the wallet has scanned past the block its transaction expires at. While a copy may still be mined, Send again sends nothing and says it is checking. Nothing runs in the background. (`1c75271`) |
-| Dec 3 | **Ready for 20-second blocks** in the restore screen's height check, a robustness test for the Rust core, and a note for Zcash developers on network-wide limits. (`1c75271`) |
-| Nov 26 | **A request that can't get through Tor says so.** Notes for Zcash developers. The phone's date no longer decides anything: block times are checked against block height. (`6853f15` `615f969` `b650f2d`) |
-| Nov 25 | New-message marks, an optional daily reminder and "Remind me in". Fixes from an outside review. (`72ba91f` `6c01d4d` `d7e1793`) |
-| Nov 21 | Tor on for new profiles. Restore from a block height or a date. License: AGPL-3.0-only. (`c1ef831` `4679be2` `5bb6e53`) |
-| Nov 1 | NU7 support: the SDK's Rust library built from source on librustzcash's NU7 releases. (`829ecb0` `f66c1c3`) |
 
 | Branch or tag | What it holds |
 |---|---|
@@ -66,12 +57,16 @@ the post-quantum seal, also after a restart of the phone; a wrong PIN is refused
 messages carry on. The six default light servers checked after NU8 on December 20. Since
 then, on an iPhone: a one-memo message lowers the balance by 0.00002 ZEC; a first message
 with postage for 10 messages sent over Tor to another profile, and answered; no second offer of
-postage to the same contact; a code that asks for ZEC refused. 201 app tests and 2 UI tests
-pass. Build 10 (tag `private-testing-10`) is that version, on TestFlight since December 23.
+postage to the same contact; a code that asks for ZEC refused. Build 11 (tag
+`private-testing-11`), on an iPhone, installed over build 10: both wallets kept their
+balances and chats; messages both ways, one profile on Tor and the other not; Delete and
+inform contact, then a new invite and postage; the network-paused message, previewed with a
+debug switch, and a message sent while it showed; Airplane Mode on and off. 208 app tests and
+2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
-> restore the wallets in any build.
+> restore the wallets in any build. Build 11 upgrades the databases once more.
 
 ## Screenshots
 
@@ -177,10 +172,11 @@ scans the restored profile's new invite and is asked before the chat starts over
   funds (QR code of a shielded address), Prepare (splits the balance so several messages can
   go out in a row, only when that helps), sync status, and network settings (server list and
   a Tor switch).
-- **NU7 ready:** the wallet library is built from source on the NU7 releases of librustzcash.
-- **NU8:** the library also knows the NU8 upgrade, from a public copy of librustzcash with
-  the upgrade added. NU8 activated at mainnet block 3,685,000 on December 17, and Zignal
-  syncs, sends and receives past it.
+- **When something stops:** the wallet row says when the Zcash network looks paused, when the
+  server can't be reached, and what to do.
+- **Current network upgrade (NU8):** the wallet library is built from source on librustzcash
+  0.26, which knows it. Zignal syncs, sends and receives past NU7 (November 6) and NU8
+  (December 17).
 - **Messaging core (Rust):** two protocols side by side: v0.4 (build 8) for every new chat
   and v0.3 for chats made before. Memo envelope, hybrid post-quantum handshake, Double
   Ratchet, inbox, replay protection, encrypted save and restore, three-PIN vault. Checked byte
@@ -237,11 +233,12 @@ that's on the roadmap.
 |---|---|
 | `zkw-core/` | Rust messaging core: memo envelope, handshake, Double Ratchet, inbox, persistence, PIN vault; v0.4 (build 8) in `src/v04/` |
 | `zkw-ref/` | Python reference implementation and test vectors (the protocol's ground truth); the build 8 model in `zkw/v04.py` |
+| `tools/tx-shape/` | A test that builds whole message transactions and compares what the chain shows of them; not part of the app |
 | `zkw-ffi/` | Swift bindings for `zkw-core` (UniFFI) and the iOS XCFramework build script |
 | `ios/Zignal/` | SwiftUI iOS app: `Core/` (storage, vault, sessions, wallet), `UI/` (screens), `Generated/` (bindings) |
 | `ios/Zignal/scripts/` | Downloads and hash-checks the Zcash Sapling parameters bundled into the app |
-| `vendor/zcash-swift-wallet-sdk/` | Zignal's fork of the Zcash Swift SDK 3.0.0 (MIT): two fixes in the Swift code (and six more changes since the Zecathon submission), and its Rust layer on the NU7 crates with NU8 and the current fee added, built with `Scripts/build-ios-ffi.sh`. See `ZIGNAL-PATCHES.md` there |
-| `docs/` | [Notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md): what building Zignal showed about the light-wallet stack |
+| `vendor/zcash-swift-wallet-sdk/` | Zignal's fork of the Zcash Swift SDK 3.0.0 (MIT): two fixes in the Swift code (and six more changes since the Zecathon submission), and its Rust layer on librustzcash 0.26 with a current Tor library, built with `Scripts/build-ios-ffi.sh`. See `ZIGNAL-PATCHES.md` there |
+| `docs/` | [Notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md): what building Zignal showed about the light-wallet stack; [What's new](docs/WHATS-NEW.md): the whole list |
 
 ## Protocol at a glance
 
@@ -298,12 +295,11 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 - **Shielded only.** Addresses have a single Orchard receiver, and a new one is made for every
   contact and every invite, so contacts can't link you across chats. No transparent address
   is ever shown or used. Since NU6.3, these payments land in the Ironwood shielded pool.
-- **Fees:** the network's standard fee, 1,000 zatoshis per action since block 3,590,000
-  (ZIP 2009): 0.00002 ZEC for a one-memo message (two actions) and about 0.00006 ZEC for a
-  new chat's first message (five memos and the change). Builds up to 9 pay 5,000 per action,
-  the earlier standard. The change is backported from upstream librustzcash to Zignal's
-  public copy. Fees are public and reveal roughly how many memos a transaction carried, and,
-  while wallets move to the new fee at different times, which fee rule a wallet follows
+- **Fees:** the network's standard fee, 1,000 zatoshis per action since block 3,590,000 (ZIP
+  2009): 0.00002 ZEC for a one-memo message (two actions) and about 0.00006 ZEC for a new
+  chat's first message (five memos and the change). Builds up to 9 pay 5,000 per action, the
+  earlier standard. Fees are public and reveal roughly how many memos a transaction carried,
+  and, while wallets move to the new fee at different times, which fee rule a wallet follows
   (ZIP 2009, Privacy Implications).
 - **Postage:** 0.0002, 0.0005 or 0.001 ZEC for about 10, 25 or 50 messages at today's fee,
   as five equal amounts on the first message's own five memo outputs. No output is added, so
@@ -331,18 +327,22 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
   for new profiles and can be switched off per profile.
 - **Sapling parameters** are bundled in the app and checked against pinned hashes at build
   time, so the app never downloads them.
-- **NU7:** the SDK's Rust library is built from source on librustzcash's NU7 releases, so the
-  wallet follows the network upgrade at block 3,543,405. From NU7 it builds version 6
-  transactions with a 120-block expiry, and addresses stay revision-0 `u1…` addresses. EIP-681
-  parsing and the pool migration, which Zignal doesn't use, are left out.
-- **NU8 and the fee:** NU8 activated at block 3,685,000. Upstream added it to librustzcash's
-  `main` branch only, which has moved on from the versions this library builds with. So the
-  14 librustzcash crates come from Zignal's public copy,
-  [Zkignal/librustzcash](https://github.com/Zkignal/librustzcash/tree/zignal/fee-on-zcb-0.25.0):
-  the commit used before, plus three changes from upstream for NU8 (the upgrade and its two
-  activation heights) and three for the current fee (ZIP 2009). Transactions stay version 6,
-  which NU8 keeps valid. NU8 activated on December 17, 2026, and Zignal syncs, sends and
-  receives past it.
+- **Wallet library:** the SDK's Rust library is built from source on librustzcash 0.26
+  (`zcash_client_backend` 0.26.0), which knows NU7, NU8 and the current fee. The 14
+  librustzcash crates come from Zignal's public copy,
+  [Zkignal/librustzcash](https://github.com/Zkignal/librustzcash/tree/zignal/arti-049-on-zcb-0.26.0):
+  that release plus upstream's own updates to Arti 0.49 and a newer SQLite, which upstream
+  has merged but not released yet
+  ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)). Zignal goes
+  back to the published crates once a release has them. `sapling-crypto` stays at 0.10.0, the
+  version that release was built with; Zignal has no Sapling funds.
+- **Transactions** are version 6 with a 120-block expiry, which NU8 keeps valid, and
+  addresses stay revision-0 `u1…` addresses. EIP-681 parsing and the pool migration, which
+  Zignal doesn't use, are left out.
+- **When the network looks paused:** if the newest block the wallet has is 30 minutes old by
+  the phone's date, it asks the server for a newer one, at most once a minute (over Tor when
+  Tor is on). If there is none, the app says the network looks paused. It is only a message:
+  nothing is held back, and what you send waits for the next block.
 - **Patched SDK:** the app builds against Zignal's fork of the Zcash Swift SDK 3.0.0 in
   `vendor/`. Its Swift code fixes two bugs in the released SDK
   that kept a locked wallet working in the background until the app was closed: stopping a
@@ -477,6 +477,38 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 Zcash hides sender, recipient and amount on chain. Who connects to the server, from which IP
 address and when, is a separate problem, and the app can only solve part of it.
 
+**Who can see what, step by step** (Tor on, the default for new profiles)
+
+| What you do | Anyone reading the blockchain | The light server | Your internet provider or Wi-Fi |
+|---|---|---|---|
+| Make an invite | Nothing: it is made on the phone | Nothing | Nothing |
+| Start a chat (first message) | One shielded transaction, normally with 6 actions and a fee of 0.00006 ZEC (text up to 318 bytes), and when. Not who, and not whether postage is in it | That transaction, coming from Tor; later, that someone asks whether it was mined | Tor traffic |
+| Send a message | One shielded transaction, its number of actions, its fee, and when. Not who, and no amount | The same as above | Tor traffic |
+| Sync | Nothing | Your IP address, which blocks you download, when, and how long the app stays open. Not your addresses, balance or contacts | That you connect to that server, when, and how much data |
+| Read a message | Nothing | The ID of the transaction, asked for over Tor. The timing can tie it to your sync | Tor traffic |
+
+- **Tor off:** the server sees your IP address on every row but the first, and your provider
+  sees one encrypted connection to the server for all of them.
+- **How long a message is** shows only as a number of actions. Every memo is exactly 512
+  bytes, so all texts up to 362 bytes look alike, normally with 2 actions and a fee of
+  0.00002 ZEC. From there each further 487 bytes add one action and 0.00001 ZEC, up to 10
+  actions for the longest text the app sends (4,000 bytes). We test this on whole
+  transactions ([note
+  9](docs/NOTES-FOR-ZCASH-DEVELOPERS.md#9-what-a-message-transaction-shows-measured)).
+- **What the wallet holds can show too:** with more than 0.2 ZEC in one or a few notes (one
+  payment from an exchange, say), the wallet library uses a send to split the change into up
+  to four notes of at least 0.1 ZEC, and each one is another action. A short message then has
+  up to 5 actions, and a first message up to 9. Once the balance is split, messages are back to
+  the normal size. A wallet that has to combine many very small notes also needs more actions.
+  To avoid it, keep less than 0.2 ZEC in Zignal.
+- **Two actions is the biggest crowd:** 66% of the shielded transactions we counted on
+  mainnet in November had two, and 4% had five to eight ([note
+  1](docs/NOTES-FOR-ZCASH-DEVELOPERS.md#1-how-crowded-shielded-blocks-are-measured-on-mainnet)).
+  So a first message or a long one stands out more than a short one.
+- **Postage doesn't show on chain:** it sits on the first message's own memos, so it changes
+  neither the fee nor, normally, the number of actions, and shielded amounts are hidden. The
+  contact's first reply is an ordinary message.
+
 **What the server sees**
 - **Which transactions you read:** to read a message, the wallet asks the server for its
   transaction by ID (lightwalletd's `GetTransaction`), and it checks the messages you send
@@ -504,7 +536,7 @@ address and when, is a separate problem, and the app can only solve part of it.
 - **When Tor can't connect,** Zignal says so ("Zignal couldn't reach the server over
   Tor...") and sends or fetches nothing another way. Try again later. One known cause,
   reported in November 2026, was in the Tor library version this SDK copy used until
-  December 2026 (Arti 0.43; it is 0.44 now): see note 3 of the
+  December 2026 (arti 0.43; it is 0.49 now): see note 3 of the
   [notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md).
 - **No wallet identifier:** until November 12, the wallet also sent all of its transparent
   addresses on every sync, directly even with Tor on, which let the server recognize the
@@ -514,8 +546,18 @@ address and when, is a separate problem, and the app can only solve part of it.
   the wallet's last sync stopped. A server that sees one sync stop and a later one start at
   the next block can guess they're the same wallet, across IP addresses and VPN exits. It
   doesn't learn from this which transactions are yours.
-- **Your own server:** point Zignal at a lightwalletd you run, and no third party sees your
-  requests. Zebra 6.4 and later can also serve wallets itself, with an experimental
+- **Your own server:** point Zignal at a lightwalletd you run, with its own full node, and the
+  whole "light server" column of the table is yours: nobody else learns your IP address from a
+  sync, which blocks you download or which transactions you read. What it doesn't change:
+  - your node passes the messages you send on to the Zcash network from its own IP address.
+    Someone who watches many nodes can guess where a transaction started, and a server only
+    you use points at you more than one that many people share, with Tor on too;
+  - on a rented machine, the hosting company sees who connects to it;
+  - it has to be kept up to date, or it stops at the next network upgrade;
+  - Zignal connects with TLS only, so it needs a certificate the iPhone trusts. With Tor on,
+    it must be reachable from the internet: Tor can't reach a home network.
+
+  Zebra 6.4 and later can also serve wallets itself, with an experimental
   lightwalletd-compatible server (`rpc.lightwalletd_listen_addr`), so a separate
   lightwalletd isn't needed. Zignal hasn't been tested with it yet.
 
@@ -524,7 +566,8 @@ HTTP: a relay company sees your IP address but not the request, and the wallet's
 the request but not your IP address. That protects you only while the two companies don't
 work together. Zignal doesn't rely on relays or gateways run by others: with Tor on, sending
 and fetching get the same protection without trusting any one company. Syncing (block
-downloads) isn't covered yet.
+downloads) isn't covered yet: the SDK's download code has no way through Tor. That is a gap
+we inherited, not a choice; see the [roadmap](#roadmap).
 
 **Using a VPN (recommended, with a kill switch and a no-logs provider).** Privacy-focused
 Zcash users should consider a VPN as well as Tor. Here is what changes.
@@ -607,13 +650,15 @@ binary, which stops working at NU7: without this step, Xcode reports the missing
 Run it again after pulling changes to `vendor/`.
 
 Then open `ios/Zignal/Zignal.xcodeproj`:
-- Cmd+U runs the 201 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
+- `cargo test` in `tools/tx-shape` builds and proves whole message transactions with the app's
+  wallet library and compares them (5 tests, some minutes; it sends nothing).
+- Cmd+U runs the 208 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
   and the three-PIN vault; the Secure Enclave seal; storage, tamper checks and wipes;
   recovery phrases and restores; invites, contact names and the safety checks around them;
   sending, delivery, interrupted sends, "Tap to send again" and the line under each message;
-  the chain's clock and the height clock; the fee and postage; the pasteboard; Tor errors;
-  and the privacy manifest. The test names in `ios/Zignal/ZignalTests/ZignalTests.swift` say
-  what each one checks.
+  the chain's clock and the height clock; the fee and postage; the pasteboard; Tor and
+  server errors; the network-paused message; and the privacy manifest. The test names in
+  `ios/Zignal/ZignalTests/ZignalTests.swift` say what each one checks.
 - The Zcash SDK is a local package in `vendor/`. On the first build Xcode downloads its Swift
   dependencies (grpc-swift, SQLite.swift).
 - Cmd+R runs the app. The wallet connects to the first server in its list.
@@ -623,7 +668,7 @@ Then open `ios/Zignal/Zignal.xcodeproj`:
 To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 - **Not audited.** Treat as experimental software. Outside reviewers and our own reviews
-  went through the code, the latest of them build 9 in December 2026; what they found is
+  went through the code, the latest of them build 10 in December 2026; what they found is
   fixed, listed below, or planned.
 - **On chain:** Zcash shielded transactions hide sender, recipient and amount. Your IP address
   and timing are a separate problem.
@@ -703,57 +748,28 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 - **Message length shows in the fee:** each memo adds an output, so the fee (and the number of
   actions in the transaction) shows roughly how long a message was. Padding to fixed sizes
   would hide it at a higher fee; that's on the roadmap.
-- **Remaining RustSec advisories** in the SDK's dependencies (checked December 9, 2026):
-  - through arti (the Tor client, on for new profiles), with no compatible fix yet: `rsa`
-    (RUSTSEC-2023-0071; the Marvin attack targets private-key decryption, and a Tor client
-    only verifies signatures) and `crypto-bigint` (RUSTSEC-2026-0387; used for SSH key
-    parsing for onion services, which Zignal doesn't use);
-  - `libsqlite3-sys` 0.35 (RUSTSEC-2026-0459), the SQLite built into the SDK's Rust code:
-    opening a database together with a crafted `-wal` file can return uninitialized memory.
-    Only the app writes these databases, inside its own container. The fix needs newer
-    releases of librustzcash and arti;
-  - `rustix` 1.1.4 (RUSTSEC-2026-0486, informational): unsound when an extended-attribute
-    call gets an empty buffer. It comes in through `tempfile`; Zignal makes no such call.
-    Version 1.1.6 fixes it and is a compatible update; it isn't in the lock yet;
-  - `url` 2.5.8 (RUSTSEC-2026-0592): `Url::origin()` on a URL with thousands of nested
-    `blob:` prefixes overflows the stack. It comes in through arti; neither Zignal nor the
-    SDK's Rust code calls `origin()`. Version 2.5.9 fixes it and is a compatible update;
-    it isn't in the lock yet;
-  - `serde_json` 1.0.151 (RUSTSEC-2026-0649, -0650 and -0659, December 6, 2026): crafted
-    JSON can overflow the stack, skip validation or produce a broken error message. As far
-    as we can tell, the library reads JSON from outside only for exchange rates and the
-    SDK's voting calls, and Zignal uses neither; Tor keeps some of its own state as JSON
-    files inside the app's container. Version 1.0.157 fixes all three and is a compatible
-    update; it isn't in the lock yet;
-  - `chrono` and `humantime` are marked unmaintained (RUSTSEC-2026-0543 and
-    RUSTSEC-2026-0542, informational): no known vulnerability;
-  - `bincode` 2.0.1 and `paste` 1.0.15 are marked unmaintained too (informational);
-  - `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620): wrong results in its AVX-512 backend,
-    which only x86-64 builds with nightly Rust use. iPhones and Apple-silicon Macs are arm64;
-  - in `zkw-ffi`'s own lock file, `basic-toml` 0.1.10 (RUSTSEC-2026-0374), `bincode` 1.3.3
-    (RUSTSEC-2025-0141) and `paste` 1.0.15 (RUSTSEC-2024-0436) are marked unmaintained
-    (informational): no known vulnerability. All three come in through UniFFI, which
-    generates the Swift bindings.
+- **Remaining RustSec advisories** (checked December 27, 2026, against the three lock files):
+  - in the SDK's Rust library, through arti (the Tor client, on for new profiles), with no
+    compatible fix yet: `rsa` (RUSTSEC-2023-0071; the Marvin attack targets private-key
+    decryption, and a Tor client only verifies signatures) and `crypto-bigint`
+    (RUSTSEC-2026-0387; used for SSH key parsing for onion services, which Zignal doesn't
+    use);
+  - in the messaging core and its Swift bindings: `curve25519-dalek` 4.1.3
+    (RUSTSEC-2026-0620), wrong results in its AVX-512 backend, which only x86-64 builds use.
+    iPhones and Apple-silicon Macs are arm64. It comes in through `x25519-dalek` and
+    `ed25519-dalek`, which chats from before build 8 use;
+  - marked unmaintained, with no known vulnerability: `chrono`, `humantime`, `bincode` and
+    `paste` in the SDK's library (RUSTSEC-2026-0543, RUSTSEC-2026-0542, RUSTSEC-2025-0141,
+    RUSTSEC-2024-0436); `basic-toml` (RUSTSEC-2026-0374), `bincode` and `paste` in the
+    bindings, through UniFFI, which generates them.
 
-  Details in `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
-- **Tor library version:** the Tor client is arti 0.44, which is Arti 2.5.0 of June 30, 2026
-  (it was 0.43 until December 2026, which could fail to build a circuit at all; see "When
-  Tor can't connect" above). 0.44 is the newest version librustzcash builds with. The newest
-  Arti is 2.9.0 (arti 0.49, December 1, 2026), and three releases since 2.5.0 fixed security
-  issues. Zignal's Tor doesn't have those fixes:
-  - Arti 2.7.0 (October 1, 2026): one issue the Tor Project rates high (TROVE-2026-047:
-    half-closed streams could be used to use up memory and for a "dropped cells" side
-    channel) and five it rates medium, four of them in how a client downloads and reads the
-    Tor network's directory (TROVE-2026-028, -029, -046, -048);
-  - Arti 2.8.0 and 2.9.0: low-severity issues, dependency updates, and a changed list of
-    directory authorities (one was removed over a possible compromise and replaced).
-
-  With Tor on, the light server still doesn't see your IP address. What these issues weaken
-  is Tor itself: as we read them, most need a hostile relay or directory server, and one
-  (TROVE-2026-048) can stop Tor from working when the network's consensus takes a form this
-  version rejects. Zignal moves when librustzcash does
-  ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)). The list
-  is from [Arti's changelog](https://gitlab.torproject.org/tpo/core/arti/-/blob/main/CHANGELOG.md).
+  Build 11 cleared the ones listed here before for SQLite, `rustix`, `url` and `serde_json`,
+  and `curve25519-dalek` in the SDK's library. Details in
+  `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
+- **Tor library version:** the Tor client is arti 0.49, which is Arti 2.9.0 of December 1,
+  2026, the newest as of December 27. Builds 6 to 10 used 0.44 (Arti 2.5.0), without the
+  security fixes of three later releases, one of them rated high by the Tor Project
+  (TROVE-2026-047). Update to build 11 if you use Tor.
 - **Open app only:** messages arrive while the app is unlocked and synced. There are no push
   notifications, which would need a Zignal server. What arrived is marked new on the chat
   list, and optional reminders (notifications your iPhone makes, always the same words:
@@ -878,12 +894,15 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   - Zignal versions from before `cb38171` stop syncing at that block and can't send.
     Updating fixes it, and nothing is lost.
   - Tested past activation on an iPhone: syncing, and messages sent and received.
-  - The library doesn't read version 7 transactions, NU8's new format. Zignal's own messages
-    and payments are version 6. What the wallet does with ZEC sent to it in a version 7
-    transaction hasn't been tested.
+  - Since build 11 the library also knows version 7 transactions, NU8's new format. Zignal's
+    own messages and payments are version 6. Receiving ZEC sent in a version 7 transaction
+    hasn't been tested.
   - NU8 closes the Sapling pool to new deposits. Zignal uses only the current shielded pool,
     so nothing changes for it.
   - The light server you use must run NU8-ready software, or syncing stops until it does.
+- **NU9:** the next planned upgrade. It had no mainnet height as of December 27, 2026. Before it
+  activates, Zignal needs a Zcash library that knows it, or syncing and sending stop there
+  until the app is updated.
 - **20-second blocks (ZIP 223):** planned for a later upgrade, NU7.1, which was reported to
   have rough consensus on December 1, 2026. We found no activation date as of December 23,
   so blocks stay 25 seconds apart for now. Before it activates, Zignal needs a Zcash library
@@ -893,11 +912,13 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- **Tor library update** past arti 0.44 to a current Arti, as soon as librustzcash builds
-  with one (see Security notes).
-- **After NU8:** a Zcash library that reads version 7 transactions, on a current
-  librustzcash instead of Zignal's backports. For 20-second blocks (ZIP 223): the height
-  clock's new spacing, before they activate.
+- **The next network upgrade (NU9):** a Zcash library that knows it, before it activates, on
+  published librustzcash crates instead of Zignal's copy. For 20-second blocks (ZIP 223): the
+  height clock's new spacing, before they activate.
+- **Newer Swift packages:** the networking and TLS packages the SDK uses, checked like the Rust
+  ones were for build 11.
+- **Syncing over Tor:** measure first how long block downloads take over Tor, then decide.
+  Until then, a VPN or your own server hides your IP address while syncing.
 - **Hide which transactions the wallet reads.** Two ways are being measured: cover fetches,
   where the wallet also fetches other shielded transactions from the same blocks, in random
   order and after a random delay, so the server can't tell which one it wanted; and private
@@ -950,6 +971,10 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-22 | `19f0e28` | Fixes from the outside review of build 9 |
 | 2026-12-23 | `0519392` | Postage: ZEC for a new contact's first replies |
 | 2026-12-23 | `851cd17` | A Cancel button on every question before a lasting step; release `private-testing-10` |
+| 2026-12-25 | `9d23ee7` | The wallet library on librustzcash 0.26 with arti 0.49 |
+| 2026-12-25 | `50de063` | Fixes from the outside review of build 10 |
+| 2026-12-28 | `7d7cd64` | The app says when the Zcash network looks paused |
+| 2026-12-28 | `5bf2710` | A short message when the server can't be reached; release `private-testing-11` follows with its docs |
 
 ## Credits
 
@@ -960,7 +985,7 @@ libraries:
   MIT, Znewco, Inc. (Zcash Open Development Lab), maintained in the `zcash` GitHub
   organization): wallet sync, keys, addresses and transactions. Release 3.0.0 is
   included in `vendor/` under its own MIT license, with Zignal's two fixes (and six more
-  changes since the Zecathon submission) and its Rust layer rebuilt on the NU7 crates, all
+  changes since the Zecathon submission) and its Rust layer rebuilt on librustzcash 0.26, all
   listed in `ZIGNAL-PATCHES.md`. It includes
   **[librustzcash](https://github.com/zcash/librustzcash)** (MIT/Apache-2.0) and
   **[arti](https://gitlab.torproject.org/tpo/core/arti)** (Tor in Rust, MIT/Apache-2.0).

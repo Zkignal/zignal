@@ -1,7 +1,8 @@
 # Changelog
 
-Every change since the Zecathon submission, newest first. Each fix adds its entry here in
-the same commit.
+Every change since the Zecathon submission, newest first. Since build 8, a docs commit adds
+the entries for each release; before that, each fix added its entry in its own commit. For a
+shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
 
 - The tag `zecathon-final` (October 28, 2026) is the submission, exactly as submitted.
 - `nu7` (tag `zecathon-nu7`) is the submission plus only the SDK update for NU7.
@@ -10,6 +11,74 @@ the same commit.
   Zecathon.
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
+
+## 2026-12-28
+
+### Added
+- **The app says when the Zcash network looks paused.** A wallet that had read every block said
+  "Up to date" even when no block had come for hours, and then looked broken. When the newest
+  scanned block is 30 minutes old by the phone's date and the server, asked again, has nothing
+  newer, the wallet row says "Network paused", the chat list says what that means and what to
+  do, and each chat says that a message sent now waits. Nothing is held back because of it. The
+  server is asked only when the newest block is old, at most once a minute, and over Tor when
+  Tor is on. (`7d7cd64`)
+- **A server that can't be reached is said in plain words,** in place of "Something went wrong.
+  Please try again.": the wallet row says "Can't reach the server", and small print under it
+  says that chats and ZEC are safe, that Zignal keeps trying, and what to do if it lasts. Tor's
+  own words stay. (`7d7cd64` `5bf2710`)
+- **A test on whole message transactions,** `tools/tx-shape`: it builds and proves them with the
+  app's wallet library and compares what anyone can read. Texts up to 362 bytes make the same
+  transaction, and postage doesn't show. It also found a gap: with more than 0.2 ZEC in one or a
+  few notes, the library splits the change, so a message has up to 3 more actions (not changed
+  in build 11). See note 9 of the notes for Zcash developers. The app itself doesn't use this
+  code.
+
+### Changed
+- **README:** a table of who can see what at each step; what's new shows the newest eight, and
+  the whole list moved to `docs/WHATS-NEW.md`; the wallet and Tor library versions; the
+  advisories left, checked again on December 27 and now naming the core's; NU9; what was
+  tested. The notes for Zcash developers: the current Arti and how to build with it. The core's
+  README says "no independent audit" instead of "no outside review", which had stopped being
+  true. The Python reference no longer speaks of the hackathon.
+
+### Checked
+- 208 app tests and 2 UI tests. On an iPhone: the network-paused message, previewed with a
+  debug-only launch argument, and a message sent while it showed; Airplane Mode on and off,
+  after which the wallet caught up by itself.
+- The advisory list against all three lock files, and that no version in them was withdrawn.
+
+## 2026-12-25
+
+### Changed
+- **The wallet library moves to librustzcash 0.26 and Tor to arti 0.49.** `zcash_client_backend`
+  0.26.0 has the NU8 and fee changes that Zignal carried as backports. The librustzcash crates
+  still come from Zignal's public copy, now for upstream's own updates to Arti 0.49 and SQLite,
+  which are merged there but in no release yet
+  ([zcash/librustzcash#3246](https://github.com/zcash/librustzcash/issues/3246)). They fix the
+  Tor advisories the README listed, one of them rated high (TROVE-2026-047), and
+  RUSTSEC-2026-0459 in SQLite. `serde_json`, `url`, `form_urlencoded` and `rustix` get their
+  security fixes. (`9d23ee7`)
+- **What you may notice:** each wallet's database is upgraded once, at the first start, and an
+  older build can't open it afterwards. While a wallet is three or more blocks behind, its ZEC
+  shows as confirming until it has caught up. (`9d23ee7`)
+
+### Fixed
+From an outside review of `851cd17` (build 10), all in `50de063`:
+- **Postage received counts only notes that each pay for a message of their own.** Many tiny
+  notes could show as several messages when none could be sent.
+- **Sending a failed first message again checks its postage.** If the wallet can't cover it any
+  more and still keep about 10 messages' worth, the app asks whether to send it without.
+- A wallet that holds nothing but postage counts as ready to chat, because postage arrives
+  split already.
+
+### Checked
+- Every new package version: its fingerprint against the registry, its build scripts and its
+  text; most of them file by file against their public source (`ZIGNAL-PATCHES.md` has the
+  numbers). Upstream's own tests for 13 crates (2,670), and 399 wallet files written by the
+  version before, upgraded with the same balances, notes and memos.
+- 204 app tests and 2 UI tests. On an iPhone, installed over build 10: the same balances and
+  chats in both profiles; messages both ways with one profile on Tor and the other not; Delete
+  and inform contact, a new invite and postage.
 
 ## 2026-12-23
 

@@ -1,5 +1,6 @@
 [package]
 name = "zkw-ffi"
+# The version of this package, not of the protocols it speaks (v0.3 and v0.4).
 version = "0.2.0"
 edition = "2021"
 publish = false

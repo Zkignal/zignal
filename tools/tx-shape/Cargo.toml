@@ -1,0 +1,39 @@
+[package]
+name = "tx-shape"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+description = "Builds whole message transactions the way Zignal does and compares what the chain shows of them. A test, not part of the app."
+
+[dependencies]
+zkw-core = { path = "../../zkw-core" }
+
+# The library versions and features of vendor/zcash-swift-wallet-sdk, plus its test wallet.
+orchard = "0.17"
+zcash_client_backend = { version = "0.26", features = ["orchard", "transparent-inputs", "unstable", "test-dependencies"] }
+zcash_client_sqlite = { version = "0.24", features = ["orchard", "transparent-inputs", "unstable", "test-dependencies"] }
+zcash_keys = { version = "0.18", features = ["orchard"] }
+zcash_primitives = "0.32"
+zcash_protocol = { version = "0.12", features = ["local-consensus"] }
+zip321 = "0.11"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+[patch.crates-io]
+equihash = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+f4jumble = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+pczt = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_address = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_client_backend = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_client_sqlite = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_encoding = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_keys = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_pool_migration = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_primitives = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_proofs = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_protocol = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zcash_transparent = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
+zip321 = { git = "https://github.com/Zkignal/librustzcash", rev = "43fdac0a65a3fb913d5e66e3c54caea046b7824e" }
