@@ -15,20 +15,29 @@ struct WalletSection: View {
     var body: some View {
         if let wallet = session.wallet {
             Section {
-                HStack {
-                    // While the network looks paused, "Up to date" would read as if all were well.
-                    Label(wallet.networkPaused ? NetworkPause.status : statusText(wallet.phase),
-                          systemImage: wallet.networkPaused ? "pause.circle" : statusIcon(wallet.phase))
-                        .foregroundStyle(isFailed(wallet.phase) ? Color.red : Color.primary)
-                    Spacer()
-                    VStack(alignment: .trailing) {
-                        Text(ZecFormat.string(wallet.spendable)).monospacedDigit()
-                        if wallet.pending > 0 {
-                            Text("+ \(ZecFormat.string(wallet.pending)) confirming")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        // While the network looks paused, "Up to date" would read as if all were well.
+                        Label(wallet.networkPaused ? NetworkPause.status : statusText(wallet.phase),
+                              systemImage: wallet.networkPaused ? "pause.circle" : statusIcon(wallet.phase))
+                            .foregroundStyle(isFailed(wallet.phase) ? Color.red : Color.primary)
+                        Spacer()
+                        VStack(alignment: .trailing) {
+                            Text(ZecFormat.string(wallet.spendable)).monospacedDigit()
+                            if wallet.pending > 0 {
+                                Text("+ \(ZecFormat.string(wallet.pending)) confirming")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
                         }
+                    }
+                    // A server that can't be reached: the row says so in a few words, and this
+                    // says what it means and what to do (`ServerTrouble`).
+                    if wallet.phase == .failed(ServerTrouble.status), let trouble = wallet.serverTrouble {
+                        Text(trouble)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {

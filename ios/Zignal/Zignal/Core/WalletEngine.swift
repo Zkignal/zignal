@@ -48,6 +48,10 @@ final class WalletEngine {
     /// old (`NetworkPause`). The wallet row, the chat list and each chat say so. It is shown
     /// and nothing more: nothing is held back or cleaned up because of it.
     private(set) var networkPaused = false
+    /// While a sync is failing because the light server can't be reached, or answers with an
+    /// error: what that means and what to do (`ServerTrouble`), shown in small print under the
+    /// wallet row, which then says only `ServerTrouble.status`. Nil otherwise.
+    private(set) var serverTrouble: String?
 
     /// Prepared and able to build transactions (also while it keeps syncing).
     var canTransact: Bool {
@@ -152,6 +156,7 @@ final class WalletEngine {
         account = nil
         phase = .stopped
         networkPaused = false
+        serverTrouble = nil
     }
 
     /// Applies new server or Tor settings to the running wallet.
@@ -460,6 +465,7 @@ final class WalletEngine {
 
     private func apply(_ state: SynchronizerState) {
         let wasReady = phase == .ready
+        var trouble: String?
         switch state.syncStatus {
         case .unprepared:
             phase = .starting
@@ -471,9 +477,16 @@ final class WalletEngine {
             phase = .stopped
         case let .error(error):
             // A server that can't be reached, or that answers with an error, is said in plain
-            // words (`ServerTrouble`). The SDK tries again by itself, with no limit.
-            phase = .failed(ServerTrouble.describe(error))
+            // words (`ServerTrouble`): a few in the wallet row, the rest in small print under
+            // it. The SDK tries again by itself, with no limit.
+            if ServerTrouble.isServer(error) {
+                phase = .failed(ServerTrouble.status)
+                trouble = ServerTrouble.detail(for: error)
+            } else {
+                phase = .failed(AppModel.describe(error))
+            }
         }
+        if serverTrouble != trouble { serverTrouble = trouble }
         if let id = account?.id, let balance = state.accountsBalances[id] {
             let pools = [balance.saplingBalance, balance.orchardBalance, balance.ironwoodBalance]
             spendable = pools.reduce(0) { $0 + $1.spendableValue.amount }
@@ -714,27 +727,31 @@ enum TorTrouble {
 /// Whether an error from the SDK means that the light server couldn't be reached, or answered
 /// with an error (the SDK's service errors, whose codes start with ZSRVC). Not one over Tor,
 /// which has its own words (`TorTrouble`). While the wallet syncs, the SDK tries again by itself
-/// without limit, so the wallet row says what is going on and what to do, in place of
-/// "Something went wrong". A server whose own node has stopped answers this way.
+/// without limit, so the wallet row says what is going on in a few words (`status`) and small
+/// print under it says what that means and what to do (`note`), in place of "Something went
+/// wrong". A server whose own node has stopped answers this way, and so does a phone that is
+/// offline.
 enum ServerTrouble {
     static func isServer(_ error: Error) -> Bool {
         guard let error = error as? ZcashError, !TorTrouble.isTor(error) else { return false }
         return error.code.rawValue.hasPrefix("ZSRVC")
     }
 
-    /// The wallet row's words for a sync that failed: `text` for a server error, and what
-    /// `AppModel.describe` says for anything else.
-    @MainActor
-    static func describe(_ error: Error) -> String {
-        guard isServer(error) else { return AppModel.describe(error) }
+    /// The wallet row's words while a sync fails this way. Short, so the row stays a line or two
+    /// beside the balance.
+    static let status = "Can't reach the server"
+
+    /// What that means and what to do, in small print under the wallet row.
+    static let note = "Your chats and your ZEC are safe, and Zignal keeps trying. If your connection is fine and this lasts, choose another server under Network."
+
+    /// `note`; a debug build adds the error itself after it. Not in Release builds.
+    static func detail(for error: Error) -> String {
         #if DEBUG
-        return "\(text) (\(error))"
+        return "\(note) (\(error))"
         #else
-        return text
+        return note
         #endif
     }
-
-    static let text = "Zignal can't reach its server right now. Your chats and your ZEC are safe, and it keeps trying. If your connection is fine and this lasts, choose another server under Network."
 
     #if DEBUG
     /// For the tests, which can't name the SDK's own error types. Not in Release builds.

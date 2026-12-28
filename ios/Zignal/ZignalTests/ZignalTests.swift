@@ -2253,20 +2253,21 @@ struct NetworkPauseTests {
 }
 
 /// A sync that fails because the server can't be reached, or answers with an error, says so
-/// in the wallet row and says what to do (`ServerTrouble`). Tor's own words stay.
+/// in a few words in the wallet row, and small print under it says what that means and what
+/// to do (`ServerTrouble`). Tor's own words stay.
 @MainActor
 struct ServerTroubleTests {
     @Test func aServerThatCantBeReachedSaysSoAndWhatToDo() {
-        #expect(ServerTrouble.text == "Zignal can't reach its server right now. Your chats and your ZEC are safe, and it keeps trying. If your connection is fine and this lasts, choose another server under Network.")
+        // The wallet row stays short; the rest is said under it.
+        #expect(ServerTrouble.status == "Can't reach the server")
+        #expect(ServerTrouble.note == "Your chats and your ZEC are safe, and Zignal keeps trying. If your connection is fine and this lasts, choose another server under Network.")
         #expect(ServerTrouble.isServer(ServerTrouble.sample))
         // Debug builds add the error itself after the words.
-        #expect(ServerTrouble.describe(ServerTrouble.sample).hasPrefix(ServerTrouble.text))
+        #expect(ServerTrouble.detail(for: ServerTrouble.sample).hasPrefix(ServerTrouble.note))
         // A request that couldn't get through Tor keeps its own words, and other errors theirs.
         #expect(!ServerTrouble.isServer(TorTrouble.sample))
-        #expect(ServerTrouble.describe(TorTrouble.sample) == AppModel.describe(TorTrouble.sample))
         #expect(!ServerTrouble.isServer(ZignalError.walletNotReady))
         #expect(!ServerTrouble.isServer(CancellationError()))
-        #expect(ServerTrouble.describe(ZignalError.walletNotReady) == ZignalError.walletNotReady.errorDescription)
     }
 }
 
