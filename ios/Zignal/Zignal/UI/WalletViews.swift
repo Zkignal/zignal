@@ -16,7 +16,9 @@ struct WalletSection: View {
         if let wallet = session.wallet {
             Section {
                 HStack {
-                    Label(statusText(wallet.phase), systemImage: statusIcon(wallet.phase))
+                    // While the network looks paused, "Up to date" would read as if all were well.
+                    Label(wallet.networkPaused ? NetworkPause.status : statusText(wallet.phase),
+                          systemImage: wallet.networkPaused ? "pause.circle" : statusIcon(wallet.phase))
                         .foregroundStyle(isFailed(wallet.phase) ? Color.red : Color.primary)
                     Spacer()
                     VStack(alignment: .trailing) {
@@ -53,6 +55,14 @@ struct WalletSection: View {
                         Text(note)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                }
+                // While this row is on screen, once a minute: has the network stopped?
+                // (`NetworkPause`; the server is only asked when the newest block is old.)
+                .task(id: ObjectIdentifier(wallet)) {
+                    while !Task.isCancelled {
+                        await wallet.checkNetworkPause()
+                        try? await Task.sleep(for: .seconds(60))
                     }
                 }
                 // On this row, not the section: a modifier on a section applies to every row.

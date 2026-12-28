@@ -2210,6 +2210,66 @@ struct TorTroubleTests {
     }
 }
 
+/// When the newest block is 30 minutes old and the server has nothing newer, the app says the
+/// network looks paused (`NetworkPause`). It is shown and nothing more.
+struct NetworkPauseTests {
+    @Test func aBlockIsOldAfterThirtyMinutesByThePhonesDate() {
+        let time = 1_798_000_000
+        #expect(!NetworkPause.blockIsOld(blockTime: time, now: UInt64(time)))
+        #expect(!NetworkPause.blockIsOld(blockTime: time, now: UInt64(time) + 30 * 60 - 1))
+        #expect(NetworkPause.blockIsOld(blockTime: time, now: UInt64(time) + 30 * 60))
+        #expect(NetworkPause.blockIsOld(blockTime: time, now: UInt64(time) + 86_400))
+        // A phone whose date is behind the block's never says so; neither does an unknown time.
+        #expect(!NetworkPause.blockIsOld(blockTime: time, now: UInt64(time) - 86_400))
+        #expect(!NetworkPause.blockIsOld(blockTime: 0, now: UInt64(time)))
+        #expect(!NetworkPause.blockIsOld(blockTime: -5, now: UInt64(time)))
+    }
+
+    @Test func pausedOnlyWhenTheServerHasNothingNewer() {
+        let time = 1_798_000_000
+        let later = UInt64(time) + 2 * 3_600
+        // The server's newest block is the wallet's newest, and it is two hours old.
+        #expect(NetworkPause.paused(scannedHeight: 3_780_000, scannedTime: time, serverTip: 3_780_000, now: later))
+        // A server behind the wallet has stopped too.
+        #expect(NetworkPause.paused(scannedHeight: 3_780_000, scannedTime: time, serverTip: 3_779_990, now: later))
+        // One block ahead: a new block has come.
+        #expect(!NetworkPause.paused(scannedHeight: 3_780_000, scannedTime: time, serverTip: 3_780_001, now: later))
+        // A wallet that is still catching up.
+        #expect(!NetworkPause.paused(scannedHeight: 3_700_000, scannedTime: time, serverTip: 3_780_000, now: later))
+        // The newest block is ten minutes old.
+        #expect(!NetworkPause.paused(scannedHeight: 3_780_000, scannedTime: time, serverTip: 3_780_000,
+                                     now: UInt64(time) + 600))
+        // A server that didn't answer, and a wallet that has scanned nothing, say nothing.
+        #expect(!NetworkPause.paused(scannedHeight: 3_780_000, scannedTime: time, serverTip: 0, now: later))
+        #expect(!NetworkPause.paused(scannedHeight: 0, scannedTime: time, serverTip: 3_780_000, now: later))
+    }
+
+    @Test func theWordsSayThatNothingIsLostAndWhatToDo() {
+        #expect(NetworkPause.status == "Network paused")
+        #expect(NetworkPause.title == "The Zcash network looks paused")
+        #expect(NetworkPause.note == "This server has had no new block for more than 30 minutes, going by this phone's date. Your chats and your ZEC are safe. A message sent now waits until blocks come again; if it then shows as not sent, tap it to send it again. If only this server has stopped, another one under Network will be up to date.")
+        #expect(NetworkPause.chatHint == "The Zcash network looks paused. A message sent now waits until blocks come again.")
+    }
+}
+
+/// A sync that fails because the server can't be reached, or answers with an error, says so
+/// in the wallet row and says what to do (`ServerTrouble`). Tor's own words stay.
+@MainActor
+struct ServerTroubleTests {
+    @Test func aServerThatCantBeReachedSaysSoAndWhatToDo() {
+        #expect(ServerTrouble.text == "Zignal can't reach its server right now. Your chats and your ZEC are safe, and it keeps trying. If your connection is fine and this lasts, choose another server under Network.")
+        #expect(ServerTrouble.isServer(ServerTrouble.sample))
+        // Debug builds add the error itself after the words.
+        #expect(ServerTrouble.describe(ServerTrouble.sample).hasPrefix(ServerTrouble.text))
+        // A request that couldn't get through Tor keeps its own words, and other errors theirs.
+        #expect(!ServerTrouble.isServer(TorTrouble.sample))
+        #expect(ServerTrouble.describe(TorTrouble.sample) == AppModel.describe(TorTrouble.sample))
+        #expect(!ServerTrouble.isServer(ZignalError.walletNotReady))
+        #expect(!ServerTrouble.isServer(CancellationError()))
+        #expect(ServerTrouble.describe(ZignalError.walletNotReady) == ZignalError.walletNotReady.errorDescription)
+    }
+}
+
 struct FirstReplyTests {
     @Test func aChatWaitsForItsFirstReply() {
         let peer = Data(repeating: 7, count: 32)

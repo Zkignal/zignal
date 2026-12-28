@@ -38,6 +38,13 @@ struct ChatListView: View {
                         Text("A block's date is more than a day away from what its place in the chain says. Messages are still sent and read by the chain's height, so nothing is lost, but new invites and clean-up wait until the times match. Choose another server under Network.")
                     }
                 }
+                if session.wallet?.networkPaused == true {
+                    Section {
+                        Label(NetworkPause.title, systemImage: "pause.circle")
+                    } footer: {
+                        Text(NetworkPause.note)
+                    }
+                }
                 if session.cameBackWithoutChats {
                     Section {
                         Label("This profile came back without its chats", systemImage: "arrow.counterclockwise")
@@ -275,8 +282,8 @@ struct ConversationView: View {
 
     private var composer: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            if let walletHint {
-                Text(walletHint)
+            if let hint = walletHint ?? pauseHint {
+                Text(hint)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -338,6 +345,14 @@ struct ConversationView: View {
                 : "Add funds to send: each message costs about 0.00002 ZEC."
         }
         return nil
+    }
+
+    /// Said under the message field while the network looks paused (`NetworkPause`), when
+    /// nothing else needs saying. Unlike `walletHint` it doesn't keep a message from being
+    /// sent: the message waits.
+    private var pauseHint: String? {
+        guard !isDemo, session.contact(peer) != nil, session.wallet?.networkPaused == true else { return nil }
+        return NetworkPause.chatHint
     }
 
     private func send() {

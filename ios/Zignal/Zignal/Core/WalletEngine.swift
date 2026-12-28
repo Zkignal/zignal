@@ -43,6 +43,11 @@ final class WalletEngine {
     /// Zatoshis received or returned as change that aren't spendable yet.
     private(set) var pending: Int64 = 0
     private(set) var settings: WalletSettings
+    /// True while the Zcash network, or this light server, looks paused: the server, asked a
+    /// moment ago, had no block above the wallet's newest, and that one is at least 30 minutes
+    /// old (`NetworkPause`). The wallet row, the chat list and each chat say so. It is shown
+    /// and nothing more: nothing is held back or cleaned up because of it.
+    private(set) var networkPaused = false
 
     /// Prepared and able to build transactions (also while it keeps syncing).
     var canTransact: Bool {
@@ -72,6 +77,10 @@ final class WalletEngine {
     @ObservationIgnored private var account: Account?
     @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
     @ObservationIgnored private let networkType: NetworkType = .mainnet
+    /// A check for a paused network is running (`checkNetworkPause`).
+    @ObservationIgnored private var pauseChecking = false
+    /// When the server was last asked for its newest block by that check.
+    @ObservationIgnored private var lastPauseAsk: ContinuousClock.Instant?
 
     /// - Parameters:
     ///   - seed: the profile's 64-byte BIP-39 wallet seed.
@@ -142,12 +151,16 @@ final class WalletEngine {
         synchronizer = nil
         account = nil
         phase = .stopped
+        networkPaused = false
     }
 
     /// Applies new server or Tor settings to the running wallet.
     func apply(_ newSettings: WalletSettings) async {
         let old = settings
         settings = newSettings
+        // Another server is asked afresh whether the network has stopped (`checkNetworkPause`).
+        lastPauseAsk = nil
+        if networkPaused { networkPaused = false }
         guard let sync = synchronizer else { return }
         do {
             // Counted like a wallet winding down, so a silent wipe waits for it: these calls can
@@ -247,6 +260,54 @@ final class WalletEngine {
         let time = serverTime
         #endif
         return ChainClock.reading(chain: time, height: block.height)
+    }
+
+    /// Works out `networkPaused`. Costs one read of the wallet's own database unless the newest
+    /// scanned block is 30 minutes old by the phone's date; only then is the server asked for
+    /// its newest block, at most once a minute, and over Tor when Tor is on. Called after each
+    /// sync, and once a minute by the wallet row while it is on screen.
+    func checkNetworkPause() async {
+        guard let sync = synchronizer, !pauseChecking else { return }
+        pauseChecking = true
+        defer { pauseChecking = false }
+        switch phase {
+        case .ready:
+            break
+        case .syncing:
+            // In the middle of a sync: what is shown stays until it ends.
+            return
+        case .starting, .stopped, .failed:
+            if networkPaused { networkPaused = false }
+            return
+        }
+        let now = UInt64(max(0, Date().timeIntervalSince1970))
+        let scanned = try? await sync.latestScannedBlock()
+        guard synchronizer === sync else { return }
+        #if DEBUG
+        // Debug builds only, to preview the message: with the launch argument
+        // `-ZignalDebugNetworkPaused YES` (Xcode > Product > Scheme > Edit Scheme > Run >
+        // Arguments), the newest block is taken as old and the server as having nothing newer,
+        // once the server has answered. Not in Release builds.
+        let preview = UserDefaults.standard.bool(forKey: "ZignalDebugNetworkPaused")
+        #else
+        let preview = false
+        #endif
+        guard let block = scanned,
+              preview || NetworkPause.blockIsOld(blockTime: block.time, now: now) else {
+            if networkPaused { networkPaused = false }
+            return
+        }
+        // The server is asked at most once a minute. In between, what is shown stays.
+        if let last = lastPauseAsk, last.duration(to: ContinuousClock.now) < .seconds(60) { return }
+        lastPauseAsk = ContinuousClock.now
+        // A server that doesn't answer counts as 0, which says nothing (`NetworkPause.paused`);
+        // the wallet's own error says what is wrong then.
+        let tip = (try? await sync.latestHeight()) ?? 0
+        guard synchronizer === sync else { return }
+        let paused = (preview && tip > 0)
+            || NetworkPause.paused(scannedHeight: block.height, scannedTime: block.time,
+                                   serverTip: tip, now: now)
+        if networkPaused != paused { networkPaused = paused }
     }
 
     /// Our own transactions that are mined or still waiting to be mined (expired ones are left
@@ -409,7 +470,9 @@ final class WalletEngine {
         case .stopped:
             phase = .stopped
         case let .error(error):
-            phase = .failed(AppModel.describe(error))
+            // A server that can't be reached, or that answers with an error, is said in plain
+            // words (`ServerTrouble`). The SDK tries again by itself, with no limit.
+            phase = .failed(ServerTrouble.describe(error))
         }
         if let id = account?.id, let balance = state.accountsBalances[id] {
             let pools = [balance.saplingBalance, balance.orchardBalance, balance.ironwoodBalance]
@@ -419,6 +482,17 @@ final class WalletEngine {
             }
         }
         if phase == .ready && !wasReady { changed() }
+        // Has the network stopped? (`NetworkPause`) Asked after each sync; a wallet that isn't
+        // running doesn't say so.
+        switch phase {
+        case .ready:
+            Task { [weak self] in await self?.checkNetworkPause() }
+        case .syncing(let percent):
+            // Blocks are coming in again. (The end of every sync reports 100 for a moment.)
+            if percent < 100, networkPaused { networkPaused = false }
+        case .starting, .stopped, .failed:
+            if networkPaused { networkPaused = false }
+        }
     }
 
     private func handle(_ event: SynchronizerEvent) {
@@ -634,6 +708,37 @@ enum TorTrouble {
     #if DEBUG
     /// For the tests, which can't name the SDK's own error types. Not in Release builds.
     static var sample: Error { ZcashError.rustTorLwdSubmit("") }
+    #endif
+}
+
+/// Whether an error from the SDK means that the light server couldn't be reached, or answered
+/// with an error (the SDK's service errors, whose codes start with ZSRVC). Not one over Tor,
+/// which has its own words (`TorTrouble`). While the wallet syncs, the SDK tries again by itself
+/// without limit, so the wallet row says what is going on and what to do, in place of
+/// "Something went wrong". A server whose own node has stopped answers this way.
+enum ServerTrouble {
+    static func isServer(_ error: Error) -> Bool {
+        guard let error = error as? ZcashError, !TorTrouble.isTor(error) else { return false }
+        return error.code.rawValue.hasPrefix("ZSRVC")
+    }
+
+    /// The wallet row's words for a sync that failed: `text` for a server error, and what
+    /// `AppModel.describe` says for anything else.
+    @MainActor
+    static func describe(_ error: Error) -> String {
+        guard isServer(error) else { return AppModel.describe(error) }
+        #if DEBUG
+        return "\(text) (\(error))"
+        #else
+        return text
+        #endif
+    }
+
+    static let text = "Zignal can't reach its server right now. Your chats and your ZEC are safe, and it keeps trying. If your connection is fine and this lasts, choose another server under Network."
+
+    #if DEBUG
+    /// For the tests, which can't name the SDK's own error types. Not in Release builds.
+    static var sample: Error { ZcashError.serviceLatestBlockFailed(.timeOut) }
     #endif
 }
 

@@ -813,6 +813,47 @@ enum ChainClock {
     }
 }
 
+/// A wallet that has read every block says "Up to date" even when no block has come for hours,
+/// and then looks broken: nothing sent is confirmed and nothing arrives. That happens when the
+/// Zcash network stops (for an upgrade, or a fault), and when a light server's own node has
+/// stopped following it. Zignal says so then (`WalletEngine.networkPaused`). Nothing else
+/// changes: messages can still be written and sent, and wait.
+///
+/// Unlike the clocks above, this compares a block's time with the phone's date, because only
+/// the phone knows how long ago a block was. It is shown and nothing more: no message, key or
+/// invite depends on it. A phone whose date is more than 30 minutes ahead can show it when
+/// nothing is wrong; one whose date is behind never shows it.
+enum NetworkPause {
+    /// How old the newest block must be before the network counts as paused: 30 minutes, which
+    /// is 72 blocks at 25 seconds each.
+    static let after: UInt64 = 30 * 60
+
+    /// True when a block with this header time (Unix seconds) is at least `after` old at `now`.
+    /// False for a time that isn't known and for one ahead of `now`.
+    static func blockIsOld(blockTime: Int, now: UInt64) -> Bool {
+        guard blockTime > 0 else { return false }
+        let time = UInt64(blockTime)
+        return now >= time && now - time >= after
+    }
+
+    /// True when the server, asked just now, has no block above the newest one the wallet has
+    /// scanned, and that block is old (`blockIsOld`). A server that is one block ahead has a
+    /// new block, so nothing is paused. A wallet still catching up, and heights that aren't
+    /// known (0), say nothing.
+    static func paused(scannedHeight: Int, scannedTime: Int, serverTip: Int, now: UInt64) -> Bool {
+        guard scannedHeight > 0, serverTip > 0, serverTip <= scannedHeight else { return false }
+        return blockIsOld(blockTime: scannedTime, now: now)
+    }
+
+    /// The wallet row's status while paused, in place of "Up to date".
+    static let status = "Network paused"
+    /// The chat list's heading while paused, and the words under it.
+    static let title = "The Zcash network looks paused"
+    static let note = "This server has had no new block for more than 30 minutes, going by this phone's date. Your chats and your ZEC are safe. A message sent now waits until blocks come again; if it then shows as not sent, tap it to send it again. If only this server has stopped, another one under Network will be up to date."
+    /// Under a chat's message field while paused.
+    static let chatHint = "The Zcash network looks paused. A message sent now waits until blocks come again."
+}
+
 /// The chain's time worked out from block height alone, to check the block times the light
 /// server supplies (a server could date a block weeks ahead). No phone clock and no network:
 /// anchored to checkpoints the SDK ships, and to the block spacing each network upgrade sets
