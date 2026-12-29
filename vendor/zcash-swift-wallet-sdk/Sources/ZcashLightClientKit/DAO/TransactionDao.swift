@@ -122,6 +122,11 @@ class TransactionSQLDAO: TransactionRepository {
         try blockDao.block(at: height)
     }
 
+    // Zignal patch. DB-READ: blocks table via BlockSQLDAO.ironwoodActions — filter SELECT.
+    func ironwoodActions(from first: BlockHeight, through last: BlockHeight) async throws -> (blocks: Int, actions: Int)? {
+        try blockDao.ironwoodActions(from: first, through: last)
+    }
+
     // DB-READ (audited 2026-08-03): scalar COUNT over v_transactions.
     func countAll() async throws -> Int {
         do {

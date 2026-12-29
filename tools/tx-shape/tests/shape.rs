@@ -8,7 +8,7 @@
 //! Run it here with `cargo test`. The first build downloads its packages, all of them in the
 //! app's or librustzcash's own lock file, and takes some minutes. The app doesn't use this.
 
-use std::{convert::Infallible, num::NonZeroUsize};
+use std::convert::Infallible;
 
 use orchard::keys::{FullViewingKey, Scope, SpendingKey};
 use zcash_client_backend::{
@@ -91,7 +91,7 @@ fn shape(notes: &[u64], memos: &[Vec<u8>], amounts: &[u64]) -> Shape {
         None,
         ShieldedPool::Orchard,
         DustOutputPolicy::default(),
-        SplitPolicy::with_min_output_value(NonZeroUsize::new(4).unwrap(), Zatoshis::const_from_u64(1000_0000)),
+        SplitPolicy::single_output(),
     );
     let proposal = wallet
         .propose_transfer(account.id(), &GreedyInputSelector::new(), &change, request, ConfirmationsPolicy::default())
@@ -173,20 +173,22 @@ fn postage_does_not_show_in_a_first_message() {
     // 0.0002 ZEC and 0.001 ZEC, in five equal parts
     assert_eq!(plain, shape(SMALL, &first_message(1), &[4_000; 5]));
     assert_eq!(plain, shape(SMALL, &first_message(1), &[20_000; 5]));
+    // from one note of 0.5 ZEC
+    assert_eq!(plain, shape(&[50_000_000], &first_message(1), &[]));
 }
 
-/// A known gap: the wallet library splits large change into up to four notes of 0.1 ZEC or more,
-/// and each note is an action. If this test fails because the split is gone, good: update note 9.
+/// Until build 12 the wallet library split large change into up to four notes of 0.1 ZEC or more,
+/// and each note was an action: one note of 0.25, 0.35 or 0.5 ZEC made 3, 4 or 5 actions.
 #[test]
-fn a_large_balance_in_few_notes_shows() {
+fn a_large_balance_does_not_show() {
     let notes_and_actions: [(&[u64], usize); 9] = [
         (&[200_000; 5], 2),    // after Prepare: five notes of 0.002 ZEC
         (&[20_000_000], 2),    // one note of 0.2 ZEC
-        (&[25_000_000], 3),    // 0.25
-        (&[12_500_000; 2], 2), // the same after its first message
-        (&[35_000_000], 4),    // 0.35
-        (&[50_000_000], 5),    // 0.5
-        (&[500_000_000], 5),   // 5
+        (&[25_000_000], 2),    // 0.25
+        (&[12_500_000; 2], 2), // two of 0.125
+        (&[35_000_000], 2),    // 0.35
+        (&[50_000_000], 2),    // 0.5
+        (&[500_000_000], 2),   // 5
         (&[20_000_000; 4], 2), // four notes of 0.2
         (&[1_200; 10], 5),     // ten notes too small to pay the fee two at a time
     ];
@@ -203,7 +205,7 @@ fn the_settings_are_still_the_apps() {
     let sdk = include_str!("../../../vendor/zcash-swift-wallet-sdk/rust/src/lib.rs");
     let helper = &sdk[sdk.find("fn zip317_helper").unwrap()..];
     let helper: String = helper[..helper.find("\n}").unwrap()].split_whitespace().collect();
-    assert!(helper.contains("SplitPolicy::with_min_output_value(NonZeroUsize::new(4).unwrap(),Zatoshis::const_from_u64(1000_0000),)"));
+    assert!(helper.contains("SplitPolicy::single_output()"));
     assert!(helper.contains("GreedyInputSelector::new()"));
 
     let pins = |toml: &str| -> Vec<String> {

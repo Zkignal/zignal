@@ -231,6 +231,48 @@ check of every crate for the iPhone and the Simulator.
 
 Files: `Cargo.toml`, `Cargo.lock` and this file. Not on the `nu7` branch.
 
+## Change: a message's transaction doesn't show the balance (build 12)
+
+**Problem.** `zip317_helper` asked the wallet library to split change into up to four notes of at
+least 0.1 ZEC. Each note is an action, and anyone can count actions, so a short message sent from
+a wallet with more than 0.2 ZEC in one or a few notes had 3 to 5 actions instead of 2, and a
+chat's first message up to 9 instead of 6. Found with `tools/tx-shape` (note 9 of
+`docs/NOTES-FOR-ZCASH-DEVELOPERS.md`).
+
+**Change.** `zip317_helper` uses `SplitPolicy::single_output()`: change is always one note. It
+applies to every transaction this SDK builds. The cost: a wallet with one large note sends one
+message at a time, until its change has confirmed. Zignal's "Prepare for chatting" makes several
+notes when the user asks for it; it pays them to the wallet itself and doesn't use this setting.
+
+Files: `rust/src/lib.rs` and this file. The changed spot is marked `Zignal patch`.
+
+## Change: "transaction not found" over Tor doesn't depend on the server's words (build 12)
+
+**Problem.** For a transaction the server doesn't know, a direct fetch goes by the gRPC code
+(`NOT_FOUND`). Over Tor the Swift side (`TorClient.fetchTransaction`) only sees an error text and
+looks for three phrases that lightwalletd and its nodes use. A server that answers with the right
+code and other words made the fetch fail instead. Support for lightwalletd ends with NU9.
+
+**Change.** `LwdConn::get_transaction` looks at the code and, for `NOT_FOUND`, puts "Transaction
+not found" in front of the server's words. Texts from servers that send another code are still
+recognised as before.
+
+Files: `rust/src/tor.rs` and this file. The changed spot is marked `Zignal patch`.
+
+## Change: two lookups for the app (build 12)
+
+- `SDKSynchronizer.recentIronwoodActions(blocks:)`: how many Ironwood actions the newest scanned
+  blocks hold, from the wallet database's `blocks` table. Nothing is sent. Zignal says "Zcash's
+  private payments look paused" when an hour of blocks holds none.
+- `SDKSynchronizer.serverHasTransaction(_:)`: whether the server knows a transaction, asked by ID
+  (one request, over Tor when it is on). Zignal asks after a server refuses a transaction it is
+  sent again, to tell "it has it already" from a real refusal without reading the server's words.
+
+Files: `Sources/ZcashLightClientKit/Synchronizer/SDKSynchronizer.swift`,
+`Sources/ZcashLightClientKit/DAO/BlockDao.swift`,
+`Sources/ZcashLightClientKit/DAO/TransactionDao.swift` and this file. Every changed spot is marked
+`Zignal patch`.
+
 ## Fix: `stop()` could be undone by the SDK itself
 
 **Problem.** If `SDKSynchronizer.stop()` lands while a sync is running, cancelling the running

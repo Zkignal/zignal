@@ -62,4 +62,25 @@ class BlockSQLDAO: BlockDao {
             }
         }
     }
+
+    /// Zignal patch: how many blocks the wallet has from `first` to `last`, and how many Ironwood
+    /// actions they hold together. Nil when a block's count isn't known.
+    func ironwoodActions(from first: BlockHeight, through last: BlockHeight) throws -> (blocks: Int, actions: Int)? {
+        let count = SQLite.Expression<Int?>("ironwood_action_count")
+        let rows = Block.table
+            .select(count)
+            .filter(Block.TableStructure.height >= first && Block.TableStructure.height <= last)
+        do {
+            var blocks = 0
+            var actions = 0
+            for row in try dbProvider.connection().prepare(rows) {
+                guard let held = row[count] else { return nil }
+                blocks += 1
+                actions += held
+            }
+            return (blocks, actions)
+        } catch {
+            throw ZcashError.blockDAOBlock(error)
+        }
+    }
 }

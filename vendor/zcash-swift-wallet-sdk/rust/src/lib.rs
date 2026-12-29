@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::convert::{Infallible, TryFrom, TryInto};
 use std::error::Error;
 use std::ffi::{CStr, CString, OsStr};
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroU32;
 use std::os::raw::c_char;
 use std::os::unix::ffi::OsStrExt;
 use std::panic::AssertUnwindSafe;
@@ -2302,6 +2302,9 @@ pub unsafe extern "C" fn zcashlc_decrypt_and_store_transaction(
     unwrap_exc_or(res, -1)
 }
 
+// Zignal patch: change is never split (`SplitPolicy::single_output`). Upstream splits it into up
+// to four notes of at least 0.1 ZEC, and each is another action, so a message showed on chain
+// that the wallet held more than 0.2 ZEC. "Prepare for chatting" in the app splits on request.
 fn zip317_helper<DbT>(
     change_memo: Option<MemoBytes>,
 ) -> (
@@ -2314,10 +2317,7 @@ fn zip317_helper<DbT>(
             change_memo,
             ShieldedPool::Orchard,
             DustOutputPolicy::default(),
-            SplitPolicy::with_min_output_value(
-                NonZeroUsize::new(4).unwrap(),
-                Zatoshis::const_from_u64(1000_0000),
-            ),
+            SplitPolicy::single_output(),
         ),
         GreedyInputSelector::new(),
     )

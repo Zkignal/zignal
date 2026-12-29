@@ -153,7 +153,15 @@ impl LwdConn {
         let response = self
             .runtime
             .clone()
-            .block_on(self.conn.get_transaction(request))?
+            .block_on(self.conn.get_transaction(request))
+            .map_err(|status| match status.code() {
+                // Zignal patch: say so in the words the Swift side looks for, whatever words the
+                // server chose, so a server other than lightwalletd works over Tor too.
+                tonic::Code::NotFound => {
+                    anyhow!("Transaction not found on the server: {}", status.message())
+                }
+                _ => status.into(),
+            })?
             .into_inner();
 
         Ok((response.data, response.height))

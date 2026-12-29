@@ -678,6 +678,28 @@ public class SDKSynchronizer: Synchronizer {
         return (height, block.time)
     }
 
+    /// Zignal patch: how many Ironwood actions the newest `count` scanned blocks hold together,
+    /// read from the wallet database without asking the server, and how many blocks that covers
+    /// (fewer than `count` in a wallet that has scanned fewer). Nil before any block is scanned,
+    /// or when a block's count isn't known. Zignal uses it to notice a frozen private pool.
+    public func recentIronwoodActions(blocks count: Int) async throws -> (blocks: Int, actions: Int)? {
+        guard count > 0,
+              let height = try await initializer.rustBackend.maxScannedHeight(),
+              let dao = transactionRepository as? TransactionSQLDAO else { return nil }
+        return try await dao.ironwoodActions(from: height - count + 1, through: height)
+    }
+
+    /// Zignal patch: whether the light server knows this transaction, in its mempool or in a
+    /// block. One request, over Tor when Tor is on, like any other fetch by ID; it changes
+    /// nothing in the wallet. Throws when the server can't be asked.
+    public func serverHasTransaction(_ txId: Data) async throws -> Bool {
+        let response = try await initializer.blockDownloaderService.fetchTransaction(
+            txId: txId,
+            mode: await sdkFlags.ifTor(ServiceMode.txIdGroup(prefix: "fetch", txId: txId))
+        )
+        return response.tx != nil
+    }
+
     public func refreshUTXOs(address: TransparentAddress, from height: BlockHeight) async throws -> RefreshedUTXOs {
         try throwIfUnprepared()
         return try await blockProcessor.refreshUTXOs(tAddress: address, startHeight: height)
