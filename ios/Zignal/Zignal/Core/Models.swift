@@ -89,6 +89,9 @@ struct Contact: Codable, Identifiable, Hashable {
     var verified = false
     var isDemo = false
     let added: Date
+    /// In a chat from before build 8: don't suggest a new invite before this date ("Not now").
+    /// Nil when that was never tapped, and in files saved before this existed.
+    var newChatAskAfter: Date?
 }
 
 struct ChatMessage: Codable, Identifiable, Hashable {

@@ -17,9 +17,10 @@ struct WalletSection: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        // While the network looks paused, "Up to date" would read as if all were well.
-                        Label(wallet.networkPaused ? NetworkPause.status : statusText(wallet.phase),
-                              systemImage: wallet.networkPaused ? "pause.circle" : statusIcon(wallet.phase))
+                        // While the network looks paused or the private pool frozen, "Up to date"
+                        // would read as if all were well.
+                        Label(pauseStatus(wallet) ?? statusText(wallet.phase),
+                              systemImage: pauseStatus(wallet) != nil ? "pause.circle" : statusIcon(wallet.phase))
                             .foregroundStyle(isFailed(wallet.phase) ? Color.red : Color.primary)
                         Spacer()
                         VStack(alignment: .trailing) {
@@ -118,6 +119,12 @@ struct WalletSection: View {
         case nil:
             nil
         }
+    }
+
+    /// The row's words while messages can't go through, though the wallet itself is fine.
+    private func pauseStatus(_ wallet: WalletEngine) -> String? {
+        if wallet.networkPaused { return NetworkPause.status }
+        return wallet.poolPaused && wallet.phase == .ready ? PoolPause.status : nil
     }
 
     private func statusText(_ phase: WalletEngine.Phase) -> String {

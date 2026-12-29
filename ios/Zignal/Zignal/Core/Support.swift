@@ -111,6 +111,13 @@ enum ServerText {
             ? "The light server didn't accept the message."
             : "The light server didn't accept the message. Its answer: \"\(said)\""
     }
+
+    /// Whether a refused transaction is one the server has already, from an earlier try. The
+    /// server was asked for it by ID, and that answer counts (`serverHasIt`). Only when it
+    /// couldn't be asked (nil) do its words decide, which other servers may choose differently.
+    static func hasItAlready(_ words: String, serverHasIt: Bool?) -> Bool {
+        serverHasIt ?? words.localizedCaseInsensitiveContains("already")
+    }
 }
 
 extension Data {

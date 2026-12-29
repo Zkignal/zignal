@@ -854,6 +854,31 @@ enum NetworkPause {
     static let chatHint = "The Zcash network looks paused. A message sent now waits until blocks come again."
 }
 
+/// In an emergency Zcash can freeze its private pools: blocks keep coming, but none may hold a
+/// private transaction, so no Zignal message can go out and `NetworkPause` says nothing. How a
+/// server would word its refusal isn't known, so this goes by the blocks the wallet has scanned:
+/// an hour of them without one Ironwood action. (Measured Nov 25, 2026: at least 15 transactions
+/// with Ironwood actions in every 100 blocks.) It is shown and nothing more: nothing is held
+/// back because of it.
+enum PoolPause {
+    /// How many blocks in a row must hold nothing: an hour at 25 seconds a block.
+    static let blocks = 144
+
+    /// True when the wallet's newest `blocks` blocks hold no Ironwood action at all. A wallet that
+    /// has scanned fewer blocks says nothing.
+    static func looksFrozen(blocks scanned: Int, actions: Int) -> Bool {
+        scanned >= blocks && actions == 0
+    }
+
+    /// The wallet row's status while the pool looks frozen, in place of "Up to date".
+    static let status = "Private pool paused"
+    /// The chat list's heading, and the words under it.
+    static let title = "Zcash's private payments look paused"
+    static let note = "New blocks are coming, but none in the last hour holds a private payment. Zcash can pause them in an emergency. Your chats are safe on this phone and your ZEC stays where it is, but messages can't go out until the pause ends. Then tap a message that shows as not sent to send it again."
+    /// Under a chat's message field.
+    static let chatHint = "Zcash's private payments look paused. A message sent now probably won't go out."
+}
+
 /// The chain's time worked out from block height alone, to check the block times the light
 /// server supplies (a server could date a block weeks ahead). No phone clock and no network:
 /// anchored to checkpoints the SDK ships, and to the block spacing each network upgrade sets

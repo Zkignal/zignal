@@ -48,6 +48,9 @@ final class WalletEngine {
     /// old (`NetworkPause`). The wallet row, the chat list and each chat say so. It is shown
     /// and nothing more: nothing is held back or cleaned up because of it.
     private(set) var networkPaused = false
+    /// Zcash's private pool looks frozen: blocks come, but the newest hour of them holds no
+    /// private transaction (`PoolPause`). Shown in the same places, and nothing more.
+    private(set) var poolPaused = false
     /// While a sync is failing because the light server can't be reached, or answers with an
     /// error: what that means and what to do (`ServerTrouble`), shown in small print under the
     /// wallet row, which then says only `ServerTrouble.status`. Nil otherwise.
@@ -156,6 +159,7 @@ final class WalletEngine {
         account = nil
         phase = .stopped
         networkPaused = false
+        poolPaused = false
         serverTrouble = nil
     }
 
@@ -283,8 +287,11 @@ final class WalletEngine {
             return
         case .starting, .stopped, .failed:
             if networkPaused { networkPaused = false }
+            if poolPaused { poolPaused = false }
             return
         }
+        await checkPoolPause(sync)
+        guard synchronizer === sync else { return }
         let now = UInt64(max(0, Date().timeIntervalSince1970))
         let scanned = try? await sync.latestScannedBlock()
         guard synchronizer === sync else { return }
@@ -313,6 +320,25 @@ final class WalletEngine {
             || NetworkPause.paused(scannedHeight: block.height, scannedTime: block.time,
                                    serverTip: tip, now: now)
         if networkPaused != paused { networkPaused = paused }
+    }
+
+    /// Works out `poolPaused` from the blocks this wallet has scanned. One read of its own
+    /// database; nothing is asked of the server.
+    private func checkPoolPause(_ sync: SDKSynchronizer) async {
+        // A wallet that is catching up may have a gap below its newest block: what is shown stays.
+        guard isCaughtUp else { return }
+        let recent = try? await sync.recentIronwoodActions(blocks: PoolPause.blocks)
+        guard synchronizer === sync else { return }
+        #if DEBUG
+        // Debug builds only, to preview the message: with the launch argument
+        // `-ZignalDebugPoolPaused YES`, the pool is taken as frozen. Not in Release builds.
+        let preview = UserDefaults.standard.bool(forKey: "ZignalDebugPoolPaused")
+        #else
+        let preview = false
+        #endif
+        var paused = preview
+        if let recent, PoolPause.looksFrozen(blocks: recent.blocks, actions: recent.actions) { paused = true }
+        if poolPaused != paused { poolPaused = paused }
     }
 
     /// Our own transactions that are mined or still waiting to be mined (expired ones are left
@@ -378,10 +404,11 @@ final class WalletEngine {
         case .accepted, .timedOut, .cancelled:
             // Accepted, or possibly on its way: the SDK keeps resending it until it's mined.
             return
-        case .rejected(_, let message) where message.localizedCaseInsensitiveContains("already"):
-            // The server has it already (from the first try or the SDK's own resend).
-            return
         case .rejected(_, let message):
+            // Refused because the server has it already (from the first try or the SDK's own
+            // resend)? Servers word that differently, so it is asked for the transaction by ID.
+            let known = try? await sync.serverHasTransaction(txid)
+            if ServerText.hasItAlready(message, serverHasIt: known) { return }
             throw ZignalError.serverRefused(message)
         case .unreachable, .notAttempted:
             throw ZignalError.sendRejected("The server couldn't be reached. It will be tried again.")
@@ -505,6 +532,7 @@ final class WalletEngine {
             if percent < 100, networkPaused { networkPaused = false }
         case .starting, .stopped, .failed:
             if networkPaused { networkPaused = false }
+            if poolPaused { poolPaused = false }
         }
     }
 

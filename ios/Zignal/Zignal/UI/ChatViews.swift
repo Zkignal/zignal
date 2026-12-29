@@ -44,6 +44,12 @@ struct ChatListView: View {
                     } footer: {
                         Text(NetworkPause.note)
                     }
+                } else if session.wallet?.poolPaused == true {
+                    Section {
+                        Label(PoolPause.title, systemImage: "pause.circle")
+                    } footer: {
+                        Text(PoolPause.note)
+                    }
                 }
                 if session.cameBackWithoutChats {
                     Section {
@@ -282,6 +288,9 @@ struct ConversationView: View {
 
     private var composer: some View {
         VStack(alignment: .trailing, spacing: 4) {
+            if session.suggestsNewChat(peer) {
+                NewChatSuggestion(session: session, peer: peer)
+            }
             if let hint = walletHint ?? pauseHint {
                 Text(hint)
                     .font(.caption2)
@@ -347,18 +356,44 @@ struct ConversationView: View {
         return nil
     }
 
-    /// Said under the message field while the network looks paused (`NetworkPause`), when
-    /// nothing else needs saying. Unlike `walletHint` it doesn't keep a message from being
-    /// sent: the message waits.
+    /// Said under the message field while the network looks paused (`NetworkPause`) or the
+    /// private pool frozen (`PoolPause`), when nothing else needs saying. Unlike `walletHint` it
+    /// doesn't keep a message from being sent: the message waits, or shows as not sent.
     private var pauseHint: String? {
-        guard !isDemo, session.contact(peer) != nil, session.wallet?.networkPaused == true else { return nil }
-        return NetworkPause.chatHint
+        guard !isDemo, session.contact(peer) != nil, let wallet = session.wallet else { return nil }
+        if wallet.networkPaused { return NetworkPause.chatHint }
+        return wallet.poolPaused ? PoolPause.chatHint : nil
     }
 
     private func send() {
         let text = draft
         draft = ""
         Task { await session.send(text, to: peer) }
+    }
+}
+
+/// Above the message field of a chat made before build 8 (`ProfileSession.suggestsNewChat`): it
+/// keeps working, but a new invite brings the stronger encryption.
+private struct NewChatSuggestion: View {
+    let session: ProfileSession
+    let peer: Data
+    @State private var showInvite = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("This chat uses Zignal's older encryption. Show \(session.contact(peer)?.name ?? "your contact") a new invite to move to the stronger one, then link the two chats from the new chat's Contact info.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("New invite", systemImage: "qrcode") { showInvite = true }
+                Button("Not now") { session.putOffNewChat(peer) }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 4)
+        .sheet(isPresented: $showInvite) { ShowInviteView(session: session) }
     }
 }
 

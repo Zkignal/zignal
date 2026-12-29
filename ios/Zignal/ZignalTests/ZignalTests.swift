@@ -2192,6 +2192,18 @@ struct ServerTextTests {
         #expect(ZignalError.sendRejected("The transaction was not sent.").errorDescription
                 == "The network didn't accept the message: The transaction was not sent.")
     }
+
+    /// A refusal because the server has the transaction already means it was sent. The server's
+    /// answer to a question about that transaction decides, not the words of the refusal.
+    @Test func aTransactionTheServerHasCountsAsSentWhateverItsWords() {
+        #expect(ServerText.hasItAlready("-25: duplicate", serverHasIt: true))
+        #expect(ServerText.hasItAlready("", serverHasIt: true))
+        // It says "already", but about something else: it doesn't have this transaction.
+        #expect(!ServerText.hasItAlready("nullifier already in the chain", serverHasIt: false))
+        // It couldn't be asked: then its words decide, as before.
+        #expect(ServerText.hasItAlready("transaction Already in mempool", serverHasIt: nil))
+        #expect(!ServerText.hasItAlready("fee too low", serverHasIt: nil))
+    }
 }
 
 /// With Tor on, a request that can't get through is never made directly instead, and the app
@@ -2249,6 +2261,69 @@ struct NetworkPauseTests {
         #expect(NetworkPause.title == "The Zcash network looks paused")
         #expect(NetworkPause.note == "This server has had no new block for more than 30 minutes, going by this phone's date. Your chats and your ZEC are safe. A message sent now waits until blocks come again; if it then shows as not sent, tap it to send it again. If only this server has stopped, another one under Network will be up to date.")
         #expect(NetworkPause.chatHint == "The Zcash network looks paused. A message sent now waits until blocks come again.")
+    }
+}
+
+/// Blocks keep coming but hold no private transaction for an hour: the app says Zcash's private
+/// pool looks frozen (`PoolPause`). It is shown and nothing more.
+struct PoolPauseTests {
+    @Test func frozenOnlyWhenAnHourOfBlocksHoldsNothingPrivate() {
+        #expect(PoolPause.blocks == 144)
+        #expect(PoolPause.looksFrozen(blocks: 144, actions: 0))
+        // One action is enough to say it isn't.
+        #expect(!PoolPause.looksFrozen(blocks: 144, actions: 1))
+        // A wallet that has scanned fewer blocks can't tell, and neither can an empty one.
+        #expect(!PoolPause.looksFrozen(blocks: 143, actions: 0))
+        #expect(!PoolPause.looksFrozen(blocks: 0, actions: 0))
+        // The quietest hundred blocks measured (Nov 25, 2026) held 15 such transactions.
+        #expect(!PoolPause.looksFrozen(blocks: 144, actions: 15))
+    }
+
+    @Test func theWordsSayWhatHappenedAndWhatToDo() {
+        #expect(PoolPause.status == "Private pool paused")
+        #expect(PoolPause.title == "Zcash's private payments look paused")
+        #expect(PoolPause.note == "New blocks are coming, but none in the last hour holds a private payment. Zcash can pause them in an emergency. Your chats are safe on this phone and your ZEC stays where it is, but messages can't go out until the pause ends. Then tap a message that shows as not sent to send it again.")
+        #expect(PoolPause.chatHint == "Zcash's private payments look paused. A message sent now probably won't go out.")
+        // Not the words for a network that has stopped altogether.
+        #expect(PoolPause.status != NetworkPause.status && PoolPause.title != NetworkPause.title)
+    }
+}
+
+/// A chat from before build 8 suggests a new invite, which brings the stronger encryption
+/// (`ProfileSession.suggestsNewChat`). "Not now" puts it off for 7 days.
+@MainActor
+struct NewChatSuggestionTests {
+    @Test func onlyOldChatsSuggestANewInviteAndNotNowIsKept() async throws {
+        let store = try makeTempStore()
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        var data = try ProfileSession.emptyData(keys: keys)
+        let old = try secureRandom(32)
+        let new = Data([2]) + (try secureRandom(66))
+        let demo = try secureRandom(32)
+        data.contacts = [Contact(id: old, name: "Sam", added: Date()),
+                         Contact(id: new, name: "Ana", added: Date()),
+                         Contact(id: demo, name: "Demo contact", isDemo: true, added: Date())]
+        try store.reset(with: [(data, keys)])
+        let session = try await ProfileSession.open(keys: keys, store: store)
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        #expect(session.suggestsNewChat(old, now: now))
+        #expect(!session.suggestsNewChat(new, now: now))
+        #expect(!session.suggestsNewChat(demo, now: now))
+        #expect(!session.suggestsNewChat(try secureRandom(32), now: now))
+
+        session.putOffNewChat(old, now: now)
+        #expect(!session.suggestsNewChat(old, now: now))
+        #expect(!session.suggestsNewChat(old, now: now.addingTimeInterval(7 * 86_400 - 1)))
+        #expect(session.suggestsNewChat(old, now: now.addingTimeInterval(7 * 86_400)))
+        // Kept across a lock.
+        let again = try await ProfileSession.open(keys: keys, store: store)
+        #expect(!again.suggestsNewChat(old, now: now))
+    }
+
+    @Test func aContactSavedBeforeThisExistedStillOpens() throws {
+        let saved = Data(#"{"id":"AQID","name":"Sam","verified":true,"isDemo":false,"added":700000000}"#.utf8)
+        let contact = try JSONDecoder().decode(Contact.self, from: saved)
+        #expect(contact.name == "Sam" && contact.verified && contact.newChatAskAfter == nil)
     }
 }
 

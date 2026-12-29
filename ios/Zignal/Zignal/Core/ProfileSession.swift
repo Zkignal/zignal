@@ -241,6 +241,24 @@ final class ProfileSession {
         peer.count == 32
     }
 
+    /// How long "Not now" puts off the suggestion below.
+    static let newChatPause: TimeInterval = 7 * 86_400
+
+    /// Whether to suggest a new invite in this chat: it is open, was made before build 8, and
+    /// "Not now" wasn't tapped in the last 7 days. Only a suggestion: the chat keeps working.
+    func suggestsNewChat(_ peer: Data, now: Date = Date()) -> Bool {
+        guard let contact = contact(peer), !contact.isDemo, isOldChat(peer), chatStatus(peer) == .open else { return false }
+        guard let after = contact.newChatAskAfter else { return true }
+        return now >= after
+    }
+
+    /// "Not now".
+    func putOffNewChat(_ peer: Data, now: Date = Date()) {
+        guard !isClosed, let i = contacts.firstIndex(where: { $0.id == peer }) else { return }
+        contacts[i].newChatAskAfter = now.addingTimeInterval(Self.newChatPause)
+        persist()
+    }
+
     /// Old chats that a build 8 chat can be linked to: open, and not the demo contact.
     var linkableOldChats: [Contact] {
         contacts.filter { !$0.isDemo && isOldChat($0.id) && chatStatus($0.id) == .open }
