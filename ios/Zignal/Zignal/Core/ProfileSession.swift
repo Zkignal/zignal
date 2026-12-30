@@ -247,7 +247,14 @@ final class ProfileSession {
     /// Whether to suggest a new invite in this chat: it is open, was made before build 8, and
     /// "Not now" wasn't tapped in the last 7 days. Only a suggestion: the chat keeps working.
     func suggestsNewChat(_ peer: Data, now: Date = Date()) -> Bool {
-        guard let contact = contact(peer), !contact.isDemo, isOldChat(peer), chatStatus(peer) == .open else { return false }
+        #if DEBUG
+        // Debug builds only, to preview the suggestion on a phone without such a chat: with the
+        // launch argument `-ZignalDebugOldChats YES`, every chat counts. Not in Release builds.
+        let preview = UserDefaults.standard.bool(forKey: "ZignalDebugOldChats")
+        #else
+        let preview = false
+        #endif
+        guard let contact = contact(peer), !contact.isDemo, isOldChat(peer) || preview, chatStatus(peer) == .open else { return false }
         guard let after = contact.newChatAskAfter else { return true }
         return now >= after
     }

@@ -45,6 +45,15 @@ struct WalletSettings: Codable, Equatable, Sendable {
         Server(host: "zec-node.cakewallet.com", port: 443),
     ]
 
+    #if DEBUG
+    /// Public servers that run other software than lightwalletd (ztreamer and Zinder), one tap
+    /// away in the Network screen of a debug build. Not defaults, and not in Release builds.
+    static let testServers: [Server] = [
+        Server(host: "rpc.fastz.cash", port: 443),
+        Server(host: "lwd.zfnd.org", port: 443),
+    ]
+    #endif
+
     /// What a new profile starts with: Tor on, so the server sees a Tor exit instead of this
     /// phone's IP address when messages are sent and fetched (blocks still download directly).
     /// Turning it off in Network makes the wallet start faster. Saved in every new profile's

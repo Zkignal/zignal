@@ -735,6 +735,12 @@ extension CompactBlockProcessor {
                     // Force a fresh gRPC channel — the existing one may be in a degraded state after an HTTP/2 stream cancellation
                     await service.closeConnections()
 
+                    // Zignal patch: a server that doesn't have the newest block yet gets a few
+                    // seconds for it, instead of all the retries within one. A stop ends the wait.
+                    if let zcashError = error as? ZcashError, zcashError.serverIsBehind {
+                        try? await Task.sleep(nanoseconds: ZcashSDK.serverBehindWait)
+                    }
+
                     // Start sync all over again
                     await resetContext()
                 } else {

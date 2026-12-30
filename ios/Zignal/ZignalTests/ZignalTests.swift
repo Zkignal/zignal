@@ -2344,6 +2344,34 @@ struct ServerTroubleTests {
         #expect(!ServerTrouble.isServer(ZignalError.walletNotReady))
         #expect(!ServerTrouble.isServer(CancellationError()))
     }
+
+    /// Blocks are never asked for above the newest one: strict servers refuse the whole range.
+    @Test func blocksAreNeverAskedForAboveTheNewestOne() {
+        let tip = 3_728_650
+        for missing in [1, 2, 99, 100, 101, 299, 300, 301, 5_000] {
+            let first = tip - missing + 1
+            let wanted = min(tip, first + 99)
+            let end = ServerTrouble.lastBlockAsked(from: first, wanted: wanted, newest: tip)
+            #expect(end <= tip && end >= wanted)
+        }
+        // Far from the tip a stream still covers its whole span, or more when more is wanted.
+        #expect(ServerTrouble.lastBlockAsked(from: 1_000, wanted: 1_100, newest: tip) == 1_300)
+        #expect(ServerTrouble.lastBlockAsked(from: 1_000, wanted: 2_000, newest: tip) == 2_000)
+    }
+
+    /// A server that answers but doesn't have the newest block yet isn't called unreachable.
+    @Test func aServerThatIsBehindIsNotCalledUnreachable() {
+        let behind = ServerTrouble.behindSample
+        #expect(ServerTrouble.isServer(behind) && ServerTrouble.isBehind(behind))
+        #expect(ServerTrouble.status(for: behind) == "The server is behind")
+        #expect(ServerTrouble.detail(for: behind).hasPrefix(ServerTrouble.behindNote))
+        #expect(ServerTrouble.isStatus(.failed(ServerTrouble.behindStatus)))
+        // Any other failure keeps the words it had.
+        #expect(!ServerTrouble.isBehind(ServerTrouble.sample))
+        #expect(ServerTrouble.status(for: ServerTrouble.sample) == ServerTrouble.status)
+        #expect(ServerTrouble.isStatus(.failed(ServerTrouble.status)))
+        #expect(!ServerTrouble.isStatus(.ready) && !ServerTrouble.isStatus(.failed("Something else")))
+    }
 }
 
 struct FirstReplyTests {

@@ -62,6 +62,28 @@ protocol BlockDownloader {
     func rewind(latestDownloadedBlockHeight: BlockHeight?) async
 }
 
+/// Zignal patch: where a stream of blocks ends.
+///
+/// The SDK asks for up to 300 blocks at a time and reads only as far as it needs. Before this
+/// patch, the range asked for near the tip ended above the newest block. lightwalletd sends the
+/// blocks it has first, so it went unnoticed; ztreamer and Zinder refuse such a range as a whole
+/// (`OUT_OF_RANGE`), and the sync never finished. Public only for Zignal's tests.
+public enum BlockStreamEnd {
+    /// - Parameters:
+    ///   - from: the first block of the stream.
+    ///   - downloadTo: the last block wanted now.
+    ///   - span: how many blocks one stream may cover before a new one is made.
+    ///   - lastBlock: the last block of the range being synced; never past this.
+    public static func height(
+        from: BlockHeight,
+        downloadTo: BlockHeight,
+        span: Int,
+        lastBlock: BlockHeight
+    ) -> BlockHeight {
+        max(from, min(max(downloadTo, from + span), lastBlock))
+    }
+}
+
 actor BlockDownloaderImpl {
     private enum Constants {
         static let rebuildStreamAfterBatchesCount = 3
@@ -131,7 +153,14 @@ actor BlockDownloaderImpl {
             } else {
                 // In case that limit is larger than Constants.rebuildStreamAfterBatchesCount * batchSize we need to set upper bound of the range like
                 // this. This is not normal operational mode but something can request to download whole sync range at one go for example.
-                let streamRange = range.lowerBound...max(downloadToHeight, range.lowerBound + maxAmountBlocksDownloadedByStream)
+                // Zignal patch: never past the end of the sync range (`BlockStreamEnd`).
+                let streamEnd = BlockStreamEnd.height(
+                    from: range.lowerBound,
+                    downloadTo: downloadToHeight,
+                    span: maxAmountBlocksDownloadedByStream,
+                    lastBlock: syncRange.upperBound
+                )
+                let streamRange = range.lowerBound...streamEnd
                 logger.debug("Creating new stream for range \(streamRange.lowerBound)...\(streamRange.upperBound)")
 
                 downloadStreamCreatedAtRange = streamRange

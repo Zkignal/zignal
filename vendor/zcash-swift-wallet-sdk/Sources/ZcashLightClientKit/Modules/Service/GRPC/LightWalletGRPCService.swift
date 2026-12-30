@@ -564,3 +564,23 @@ class ConnectionStatusManager: ConnectivityStateDelegate {
         connectionStateChange?(oldState.toConnectionState(), newState.toConnectionState())
     }
 }
+
+// Zignal patch: a server that doesn't have the newest block yet.
+public extension ZcashError {
+    /// Whether the server refused a range of blocks because it ends above the server's newest
+    /// block (gRPC code OUT_OF_RANGE). The server answers; it is behind, usually for seconds. Goes
+    /// by the code only, never by the server's words.
+    var serverIsBehind: Bool {
+        guard case .serviceBlockStreamFailed(.genericError(error: let inner)) = self,
+              let status = inner as? GRPCStatus
+        else { return false }
+        return status.code == .outOfRange
+    }
+
+    #if DEBUG
+    /// For Zignal's tests, which can't name gRPC's own types. Not in Release builds.
+    static var sampleServerIsBehind: ZcashError {
+        .serviceBlockStreamFailed(.genericError(error: GRPCStatus(code: .outOfRange, message: "sample")))
+    }
+    #endif
+}

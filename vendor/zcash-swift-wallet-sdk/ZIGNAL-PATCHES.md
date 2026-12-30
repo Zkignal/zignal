@@ -273,6 +273,40 @@ Files: `Sources/ZcashLightClientKit/Synchronizer/SDKSynchronizer.swift`,
 `Sources/ZcashLightClientKit/DAO/TransactionDao.swift` and this file. Every changed spot is marked
 `Zignal patch`.
 
+## Fix: blocks above the newest one were asked for at the end of every sync (build 12)
+
+**Problem.** `BlockDownloaderImpl` opens a stream of up to 300 blocks and reads only as far as it
+needs. The end of the stream was `max(downloadToHeight, start + 300)`, without a look at the last
+block of the sync range, so the last stream of every sync asked for up to 300 blocks that don't
+exist yet. lightwalletd sends block after block and fails only at the first missing one, which the
+SDK never reads. ztreamer and Zinder refuse the whole range at once (`OUT_OF_RANGE`), so with them
+the sync could never finish (seen in December 2026 with a public server of each). Upstream's 4.0.0
+and `main` have the same line (read on December 30, 2026).
+
+**Change.** The stream ends at the last block of the sync range at the latest
+(`BlockStreamEnd.height`). The blocks fetched are the same; a sync of more than 100 blocks opens
+one or two more streams at its end.
+
+Files: `Sources/ZcashLightClientKit/Block/Download/BlockDownloader.swift` and this file.
+
+## Change: a server that is a block behind gets a few seconds (build 12)
+
+**Problem.** The height of the newest block and the blocks themselves are asked for separately, with
+Tor on even over different routes, so one name can stand for two machines. If the one that serves
+the blocks doesn't have the newest one yet, a strict server refuses the range (`OUT_OF_RANGE`). The
+SDK's three quick retries are over at once, and the sync fails as if the server couldn't be reached.
+By reading, not seen: the refusals we did see came from the fault above.
+
+**Change.** `ZcashError.serverIsBehind` tells this refusal by its gRPC code, not by the server's
+words. Each of the three retries then waits 5 seconds first (`ZcashSDK.serverBehindWait`); a stop
+ends the wait. If the server is still behind, the sync fails as before and the SDK tries again by
+itself every 10 to 30 seconds; Zignal then says that the server is behind.
+
+Files: `Sources/ZcashLightClientKit/Modules/Service/GRPC/LightWalletGRPCService.swift`,
+`Sources/ZcashLightClientKit/Block/CompactBlockProcessor.swift`,
+`Sources/ZcashLightClientKit/Constants/ZcashSDK.swift` and this file. Every changed spot is marked
+`Zignal patch`.
+
 ## Fix: `stop()` could be undone by the SDK itself
 
 **Problem.** If `SDKSynchronizer.stop()` lands while a sync is running, cancelling the running

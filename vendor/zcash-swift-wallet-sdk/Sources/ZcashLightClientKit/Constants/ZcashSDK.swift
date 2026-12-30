@@ -172,6 +172,10 @@ public enum ZcashSDK {
     /// in case the service is trully down we cap the amount of retries by this value.
     public static let serviceFailureRetries = 3
 
+    /// Zignal patch: how long a retry waits when the server doesn't have the newest block yet
+    /// (`ZcashError.serverIsBehind`), in nanoseconds: 5 seconds.
+    static let serverBehindWait: UInt64 = 5_000_000_000
+
     /// The default maximum amount of time to wait during retry backoff intervals. Failed loops will never wait longer than
     /// this before retrying.
     public static let defaultMaxBackOffInterval: TimeInterval = 600

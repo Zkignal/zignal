@@ -33,9 +33,9 @@ struct WalletSection: View {
                             }
                         }
                     }
-                    // A server that can't be reached: the row says so in a few words, and this
-                    // says what it means and what to do (`ServerTrouble`).
-                    if wallet.phase == .failed(ServerTrouble.status), let trouble = wallet.serverTrouble {
+                    // A server that can't be reached, or is behind: the row says so in a few words,
+                    // and this says what it means and what to do (`ServerTrouble`).
+                    if ServerTrouble.isStatus(wallet.phase), let trouble = wallet.serverTrouble {
                         Text(trouble)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -262,6 +262,21 @@ struct WalletSettingsView: View {
                         torEnabled = WalletSettings.standard.torEnabled
                     }
                 }
+                #if DEBUG
+                Section {
+                    ForEach(WalletSettings.testServers, id: \.self) { server in
+                        Button(server.label) {
+                            servers.removeAll { $0 == server }
+                            servers.insert(server, at: 0)
+                        }
+                        .font(.body.monospaced())
+                    }
+                } header: {
+                    Text("Test servers")
+                } footer: {
+                    Text("Debug builds only. Tap one to put it first in the list, then Save. Restore defaults removes it.")
+                }
+                #endif
                 if let seal {
                     Section {
                         LabeledContent("Phone seal", value: seal == .postQuantum ? "Post-quantum" : "P-256")

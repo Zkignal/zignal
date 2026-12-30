@@ -507,7 +507,7 @@ final class WalletEngine {
             // words (`ServerTrouble`): a few in the wallet row, the rest in small print under
             // it. The SDK tries again by itself, with no limit.
             if ServerTrouble.isServer(error) {
-                phase = .failed(ServerTrouble.status)
+                phase = .failed(ServerTrouble.status(for: error))
                 trouble = ServerTrouble.detail(for: error)
             } else {
                 phase = .failed(AppModel.describe(error))
@@ -772,8 +772,27 @@ enum ServerTrouble {
     /// What that means and what to do, in small print under the wallet row.
     static let note = "Your chats and your ZEC are safe, and Zignal keeps trying. If your connection is fine and this lasts, choose another server under Network."
 
-    /// `note`; a debug build adds the error itself after it. Not in Release builds.
+    /// The same for a server that answers but doesn't have the newest block yet. The SDK waits a
+    /// little for it first (`ZcashError.serverIsBehind`), so this shows only when it takes longer.
+    static let behindStatus = "The server is behind"
+    static let behindNote = "This server doesn't have the newest block yet. Your chats and your ZEC are safe, and Zignal keeps trying. If this lasts, choose another server under Network."
+
+    static func isBehind(_ error: Error) -> Bool {
+        (error as? ZcashError)?.serverIsBehind ?? false
+    }
+
+    static func status(for error: Error) -> String {
+        isBehind(error) ? behindStatus : status
+    }
+
+    /// Whether the wallet row shows one of the two, so the small print belongs under it.
+    static func isStatus(_ phase: WalletEngine.Phase) -> Bool {
+        phase == .failed(status) || phase == .failed(behindStatus)
+    }
+
+    /// `note` or `behindNote`; a debug build adds the error itself after it. Not in Release builds.
     static func detail(for error: Error) -> String {
+        let note = isBehind(error) ? behindNote : Self.note
         #if DEBUG
         return "\(note) (\(error))"
         #else
@@ -784,6 +803,11 @@ enum ServerTrouble {
     #if DEBUG
     /// For the tests, which can't name the SDK's own error types. Not in Release builds.
     static var sample: Error { ZcashError.serviceLatestBlockFailed(.timeOut) }
+    static var behindSample: Error { ZcashError.sampleServerIsBehind }
+    /// The last block the SDK asks a server for (`BlockStreamEnd`), for the tests.
+    static func lastBlockAsked(from: Int, wanted: Int, newest: Int) -> Int {
+        BlockStreamEnd.height(from: from, downloadTo: wanted, span: 300, lastBlock: newest)
+    }
     #endif
 }
 
