@@ -2220,6 +2220,15 @@ struct TorTroubleTests {
         #expect(!TorTrouble.isTor(CancellationError()))
         #expect(AppModel.describe(ZignalError.walletNotReady) == ZignalError.walletNotReady.errorDescription)
     }
+
+    /// A send brings the Tor error wrapped in others; the words are the same.
+    @Test func aSendRefusedOverTorSaysSoToo() {
+        for error in TorTrouble.wrappedSamples {
+            #expect(TorTrouble.isTor(error) && !ServerTrouble.isServer(error))
+            #expect(AppModel.describe(error) == ZignalError.torCantConnect.errorDescription)
+        }
+        #expect(!TorTrouble.isTor(TorTrouble.directSample) && ServerTrouble.isServer(TorTrouble.directSample))
+    }
 }
 
 /// When the newest block is 30 minutes old and the server has nothing newer, the app says the

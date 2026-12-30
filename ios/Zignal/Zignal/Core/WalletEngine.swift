@@ -732,6 +732,9 @@ enum WalletShutdown {
 /// so in plain words (`ZignalError.torCantConnect`) and the user tries again later.
 enum TorTrouble {
     static func isTor(_ error: Error) -> Bool {
+        // A send arrives wrapped, with the Tor error inside: a server that refuses the Tor exit,
+        // for one.
+        if case .genericError(let inner)? = error as? LightWalletServiceError { return isTor(inner) }
         guard let error = error as? ZcashError else { return false }
         switch error {
         case .rustTorClientInit, .rustTorClientGet, .rustTorIsolatedClient,
@@ -741,6 +744,8 @@ enum TorTrouble {
             return true
         case .unknown(let inner), .serviceUnknownError(let inner):
             return isTor(inner)
+        case .serviceSubmitFailed(let inner):
+            return isTor(inner)
         default:
             return false
         }
@@ -749,6 +754,12 @@ enum TorTrouble {
     #if DEBUG
     /// For the tests, which can't name the SDK's own error types. Not in Release builds.
     static var sample: Error { ZcashError.rustTorLwdSubmit("") }
+    /// The same as a send brings it, in its two forms, and a refused send that isn't about Tor.
+    static var wrappedSamples: [Error] {
+        [LightWalletServiceError.genericError(error: sample),
+         ZcashError.serviceSubmitFailed(.genericError(error: sample))]
+    }
+    static var directSample: Error { ZcashError.serviceSubmitFailed(.timeOut) }
     #endif
 }
 
