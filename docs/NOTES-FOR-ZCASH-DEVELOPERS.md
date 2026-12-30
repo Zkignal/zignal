@@ -2,10 +2,9 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know. Updated December 28, 2026:
-note 3 has the current Arti and how to build librustzcash with it, note 7 what replaced our
-NU8 backport, and note 9 is new: what a message transaction shows. Notes 6 and 8 are from
-December 23.
+note says what we saw, where the code is, and what we don't know. Updated December 30, 2026:
+note 9 has what we changed and what it costs, and note 10 is new: light servers other than
+lightwalletd. Notes 3 and 7 are from December 28, notes 6 and 8 from December 23.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -19,6 +18,8 @@ licence (see [LICENSE](../LICENSE) and `vendor/`).
 6. [Network-wide ceilings](#6-network-wide-ceilings)
 7. [Getting ready for a network upgrade](#7-getting-ready-for-a-network-upgrade-what-nu8-took)
 8. [Fuzzing a memo protocol](#8-fuzzing-a-memo-protocol)
+9. [What a message transaction shows](#9-what-a-message-transaction-shows-measured)
+10. [Light servers other than lightwalletd](#10-light-servers-other-than-lightwalletd)
 
 ## 1. How crowded shielded blocks are (measured on mainnet)
 
@@ -390,7 +391,60 @@ actions; only the test on whole transactions showed otherwise. If your app sends
 through this SDK, check the same. The Android SDK's source has the same setting (read on
 December 28, 2026; we haven't tested it). Build 11 still does this.
 
+**What we changed (build 12).** `zip317_helper` now asks for one change note
+(`SplitPolicy::single_output()`). With that, the same short message is 2 actions from every
+wallet in the table except the last: ten notes of 0.000012 ZEC still take 5, because they have
+to be combined. A chat's first message from one note of 0.5 ZEC is 6, like any other. The
+price: a wallet with one note can send one message, and the next waits until the change has
+confirmed. Zignal's "Prepare" splits the balance into several notes once, when the user asks,
+and that transaction looks like what it is.
+
 **Limits.** One library version and a test chain, not mainnet. The test compares what can be
 read, not timing: when messages are sent, how often, and what the light server sees are outside
 it. The random and encrypted fields (nullifiers, commitments, ciphertexts, proofs) aren't tested
 for being indistinguishable; that rests on Zcash's own design.
+
+## 10. Light servers other than lightwalletd
+
+**Why now.** A proposal on the Zcash forum would end lightwalletd's support with NU9
+([thread](https://forum.zcashcommunity.com/t/proposal-lightwalletd-end-of-support-on-nu9/60576)).
+On December 28, 2026 all six of Zignal's default servers ran lightwalletd 0.7.0, so we looked at
+what the Swift SDK expects of its server, and then ran build 12 against a public ztreamer server
+and a public Zinder server. We found two faults in the SDK and fixed both in our copy.
+
+- **Every sync ended with a request for blocks that don't exist yet.** `BlockDownloaderImpl`
+  opens a stream of up to 300 blocks and reads only as far as it needs, but the end of the
+  stream was `max(downloadToHeight, range.lowerBound + 300)`, without a look at the last block
+  of the sync range. lightwalletd sends block after block and answers `OUT_OF_RANGE` at the
+  first missing one (`GetBlockRange` in `common/common.go`), which the SDK never reads.
+  ztreamer checks the range first and refuses it as a whole ("range exceeds compact tip",
+  `admit_range` in `crates/service/src/compact/blocks/mod.rs`), and the Zinder server answered
+  with the same code. So with these two the sync never finished: near the tip the request is
+  always too long, however long one waits. Upstream's 4.0.0 and `main` have the same line (read
+  on December 30, 2026), so other apps on this SDK should see it too. Our fix ends the stream at
+  the last block of the sync range:
+  `min(max(downloadToHeight, range.lowerBound + 300), syncRange.upperBound)`. With it, both
+  servers sync to the tip.
+- **"Transaction not found" over Tor went by the server's words.** For a transaction the server
+  doesn't know, the SDK's direct path goes by the gRPC code (`NOT_FOUND`). Its Tor path
+  (`TorClient.fetchTransaction`) sees only a text and looks for the phrases lightwalletd and
+  its nodes use, with their capital letters. In that thread, a tester found that six public
+  servers agree on the code and differ in the words (posts 12 and 13). Our copy now goes by the
+  code (`LwdConn::get_transaction` in `rust/src/tor.rs`).
+- **A server that really is a block behind.** The SDK asks for the newest height and for the
+  blocks in separate requests, and with Tor on the first goes over Tor while the blocks come
+  directly (note 3), so one name can be answered by two machines. A strict server then refuses
+  the range for a moment, and the SDK's three retries are over at once. Our copy waits 5 seconds
+  before each when the code is `OUT_OF_RANGE` (`ZcashError.serverIsBehind`). By reading; we
+  haven't seen this case.
+- **Whether the server accepts Tor.** The ztreamer server did, both ways. The Zinder server did
+  not: a send came back as HTTP 403 with a page instead of a gRPC answer ("received message with
+  invalid compression flag: 10" in tonic), and messages arrived only with Tor off. That looks
+  like the network in front of the server and not Zinder itself; we can't tell from outside. For
+  a wallet that relies on Tor, it decides whether a server can be a default.
+- **Read, not tested:** a server that returns a refused send as a gRPC error instead of inside
+  `SendResponse` (reported in the same thread for zaino-state 0.6.0). After a refused resend,
+  Zignal now asks the server for the transaction by ID instead of reading the refusal.
+
+**What we don't know.** How Zaino answers a range that ends above its newest block: we haven't
+tested it. If you run one and want a wallet pointed at it, tell us.

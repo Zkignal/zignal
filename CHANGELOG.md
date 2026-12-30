@@ -12,6 +12,71 @@ shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-30
+
+### Changed
+- **Blocks are never asked for above the newest one.** The SDK copy asks for blocks in streams
+  of up to 300 and did not end the last one at the newest block, so every sync ended with a
+  request for up to 300 blocks that don't exist yet. lightwalletd sends what it has and fails
+  after it, which the SDK never reads. ztreamer and Zinder refuse the whole range (gRPC code
+  `OUT_OF_RANGE`), so with them the sync never finished. The stream now ends at the last block
+  of the range (`BlockStreamEnd` in `BlockDownloader.swift`). (`b9e6119`)
+- **A server that is a block behind gets a few seconds.** A strict server also refuses the
+  range when it really doesn't have the newest block yet. Each of the SDK's three retries now
+  waits 5 seconds first, and if that isn't enough the wallet row says "The server is behind"
+  instead of "Can't reach the server". It goes by the code, not by the server's words. (`b9e6119`)
+- **A send that a server refuses over Tor says so.** The error arrives wrapped in others, so the
+  app said only "Something went wrong". It now says that the server couldn't be reached over
+  Tor and that nothing was sent another way. (The commit before these docs.)
+- **Swift packages:** 14 of the 21 pinned packages move to their newest version: swift-nio
+  2.106.1, swift-nio-ssl 2.39.1, swift-nio-http2 1.47.0, swift-nio-extras 1.35.6,
+  swift-nio-transport-services 1.28.1, swift-crypto 5.4.0, swift-certificates 1.23.1,
+  swift-asn1 1.8.1, swift-collections 1.7.8, swift-http-types 1.9.0,
+  swift-http-structured-headers 1.7.1, swift-log 1.18.0, swift-protobuf 1.44.0 and swift-system
+  1.9.1. None is added. No published advisory asked for it. Each new version was read for what
+  it changes in the manifest and scanned for text aimed at AI tools and for hidden characters.
+  SQLite.swift stays at 0.16.0, and grpc-swift on 1.x, which the SDK is written for. (`d86686a`)
+
+### Added
+- **The app says when Zcash's private payments look paused.** In an emergency freeze of the
+  shielded pool, blocks keep coming, so "Network paused" would not show. When an hour of
+  scanned blocks (144) holds no Ironwood action, the wallet row says "Private pool paused", and
+  the chat list and each chat say what that means. It reads the wallet's own database; nothing
+  is asked of the server. (`dec7c29`)
+- **A chat from before build 8 suggests a new invite,** above the message field, for the
+  encryption new chats have. "Not now" puts it off for 7 days. The chat keeps working either
+  way. (`dec7c29`)
+- **Notes for Zcash developers:** note 9 has the change-splitting fix and its price; note 10 is
+  new, on light servers other than lightwalletd.
+
+### Checked
+- 216 app tests and 2 UI tests; the 5 tests of `tools/tx-shape` with the changed setting.
+- On an iPhone: messages both ways with Tor off and on, sent through one default server and
+  received through another. The same with a public ztreamer server. With a public Zinder
+  server, both ways with Tor off; with Tor on, that server refused the connection. Neither
+  finished a sync before the change above. The frozen-pool message and the suggestion of a new
+  invite, previewed with debug-only launch arguments, and gone without them.
+- The advisory list against all four lock files on December 30, and on December 29 that no
+  version in them was withdrawn.
+
+## 2026-12-29
+
+### Changed
+- **A message's transaction no longer shows a large balance.** The SDK copy asked the wallet
+  library to split change into up to four notes of 0.1 ZEC or more, so a message from a wallet
+  with more than 0.2 ZEC in one or a few notes had up to three extra actions. Change is now
+  always one note (`SplitPolicy::single_output()` in `zip317_helper`). `tools/tx-shape` checks
+  it on whole transactions: the same short message is 2 actions from one note of 0.2, 0.25,
+  0.35, 0.5 or 5 ZEC; ten notes of 0.000012 ZEC still take 5, because they have to be combined.
+  The price: after a message paid from a single note, the next waits until the change has
+  confirmed. Prepare still makes several notes, on request. (`b49bfab`)
+- **"Transaction not found" over Tor goes by the server's code.** The SDK's Tor path knew a
+  missing transaction only by the words lightwalletd uses. It now goes by the gRPC code
+  (`NOT_FOUND`), as the direct path does. (`b49bfab`)
+- **A message sent again counts as sent only if the server has it.** After a refusal, Zignal
+  asks the server for the transaction by ID, instead of looking for the word "already" in the
+  refusal. (`dec7c29`)
+
 ## 2026-12-28
 
 ### Added

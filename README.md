@@ -30,14 +30,14 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 
 | Date | Change |
 |---|---|
+| Dec 30 | **A message no longer shows that the wallet holds a lot.** With more than 0.2 ZEC in one or a few notes, a message's transaction had up to three extra actions, which anyone can count. Change now comes back as one note, so a short message has 2 actions with 0.01 ZEC in the wallet or with 5. To send several messages in a row from one note, tap Prepare once. (`b49bfab`) |
+| Dec 30 | **Zignal works with newer light server software.** At the end of every sync, the wallet library asked for blocks that don't exist yet. lightwalletd, which Zignal's default servers run, lets that pass; two newer programs, ztreamer and Zinder, refuse it, so the wallet never got up to date with them. It now asks only for blocks that exist. Over Tor, a transaction the server doesn't know is recognised by the server's code, not by its wording, and when a server turns Tor away, the message says so. (`b49bfab` `dec7c29` `b9e6119`) |
+| Dec 30 | **Zignal says when private payments look frozen, and suggests a new invite in older chats.** When an hour of blocks holds no private payment at all, the wallet row says "Private pool paused", and each chat says that a message sent now probably won't go out. A chat from before build 8 suggests a new invite above the message field, for the stronger encryption; "Not now" puts it off for 7 days. 14 of the 21 Swift packages moved to their newest versions. (`dec7c29` `d86686a`) |
 | Dec 28 | **Zignal says when the network looks paused, or its server can't be reached.** When no new block has come for 30 minutes, the wallet row says "Network paused" instead of "Up to date", and the chat list says what that means. When the server can't be reached, the row says so in a few words, with what to do in small print. Messages can still be sent during a pause: they wait. (`7d7cd64` `5bf2710`) |
 | Dec 25 | **Fixes from an outside review of build 10.** Postage received counts only what can pay for a message. Sending a failed first message again checks that the wallet still covers its postage, and otherwise asks whether to send it without. (`50de063`) |
 | Dec 25 | **A current Tor library, and the wallet library on librustzcash 0.26.** Tor moves from arti 0.44 to 0.49, which fixes the security issues this README listed for the older version. Each wallet's database is upgraded once, at the first start. While the wallet is a few blocks behind, its ZEC shows as confirming until it has caught up. (`9d23ee7`) |
 | Dec 23 | **Every "are you sure" box shows Cancel.** iOS 26 and later had left the button out when sending postage, starting a chat over, deleting a chat or linking an older one. (`851cd17`) |
 | Dec 23 | **Postage for a new contact.** Whoever scans or pastes an invite can add a little ZEC to the chat's first message, about 10, 25 or 50 messages' worth, so the new contact can answer without buying any first. It's off until turned on, asks once more with the amount, and is offered once per new contact. A Zignal invite never asks for ZEC: a code that does is refused with a warning. (`0519392`) |
-| Dec 22 | **Messages cost a fifth of what they did.** Zignal pays the network's current standard fee, 1,000 zatoshis per action: 0.00002 ZEC for a one-memo message instead of 0.0001. (`1bfafe5`) |
-| Dec 22 | **Fixes from an outside review of build 9.** The most important: a contact could make its own chat with you stop working and its saved data grow. No message, key or ZEC was exposed. (`19f0e28`) |
-| Dec 20 | **Post-quantum seal on the phone.** On iOS 26 and later, the PIN vault and the device key are sealed by two keys in the Secure Enclave, P-256 and ML-KEM-1024; opening needs both. Phones that have Zignal move at the next unlock; earlier iOS versions keep the P-256 seal. Network shows which seal the phone uses. The invite screens no longer say that both scanning breaks a chat (build 8 fixed that). (`de7e5b1`) |
 
 | Branch or tag | What it holds |
 |---|---|
@@ -61,8 +61,11 @@ postage to the same contact; a code that asks for ZEC refused. Build 11 (tag
 `private-testing-11`), on an iPhone, installed over build 10: both wallets kept their
 balances and chats; messages both ways, one profile on Tor and the other not; Delete and
 inform contact, then a new invite and postage; the network-paused message, previewed with a
-debug switch, and a message sent while it showed; Airplane Mode on and off. 208 app tests and
-2 UI tests pass.
+debug switch, and a message sent while it showed; Airplane Mode on and off. Build 12, on an
+iPhone: messages both ways with Tor off and on, sent through one default server and received
+through another; the same with a public ztreamer server, and with a public Zinder server with
+Tor off (that server turned Tor away); the frozen-pool message and the suggestion of a new
+invite, both previewed with a debug switch. 216 app tests and 2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -495,12 +498,13 @@ address and when, is a separate problem, and the app can only solve part of it.
   actions for the longest text the app sends (4,000 bytes). We test this on whole
   transactions ([note
   9](docs/NOTES-FOR-ZCASH-DEVELOPERS.md#9-what-a-message-transaction-shows-measured)).
-- **What the wallet holds can show too:** with more than 0.2 ZEC in one or a few notes (one
-  payment from an exchange, say), the wallet library uses a send to split the change into up
-  to four notes of at least 0.1 ZEC, and each one is another action. A short message then has
-  up to 5 actions, and a first message up to 9. Once the balance is split, messages are back to
-  the normal size. A wallet that has to combine many very small notes also needs more actions.
-  To avoid it, keep less than 0.2 ZEC in Zignal.
+- **What the wallet holds no longer shows** (since build 12). Change comes back as one note,
+  so a short message has 2 actions whether the wallet holds 0.01 ZEC or 5. Before, with more
+  than 0.2 ZEC in one or a few notes, the wallet library used a send to split the change, and
+  a short message had up to 5 actions. One case is left: a wallet that has to combine many
+  very small notes needs more actions. The price: after a message paid from a single note, the
+  next one waits until the change has confirmed. Prepare splits the balance once, on request,
+  so several messages can go out in a row.
 - **Two actions is the biggest crowd:** 66% of the shielded transactions we counted on
   mainnet in November had two, and 4% had five to eight ([note
   1](docs/NOTES-FOR-ZCASH-DEVELOPERS.md#1-how-crowded-shielded-blocks-are-measured-on-mainnet)).
@@ -534,10 +538,12 @@ address and when, is a separate problem, and the app can only solve part of it.
 - **Profiles made by earlier versions** keep the setting they had: Tor off unless it was
   turned on. Turn it on under Network.
 - **When Tor can't connect,** Zignal says so ("Zignal couldn't reach the server over
-  Tor...") and sends or fetches nothing another way. Try again later. One known cause,
-  reported in November 2026, was in the Tor library version this SDK copy used until
-  December 2026 (arti 0.43; it is 0.49 now): see note 3 of the
-  [notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md).
+  Tor...") and sends or fetches nothing another way. Try again later. Some servers turn Tor
+  away altogether; then choose another under Network. With such a server the wallet row can
+  still say "Up to date" while messages neither go out nor arrive; they arrive once the server
+  or the Tor setting is changed. One known cause, reported in November 2026, was in the Tor
+  library version this SDK copy used until December 2026 (arti 0.43; it is 0.49 now): see
+  note 3 of the [notes for Zcash developers](docs/NOTES-FOR-ZCASH-DEVELOPERS.md).
 - **No wallet identifier:** until November 12, the wallet also sent all of its transparent
   addresses on every sync, directly even with Tor on, which let the server recognize the
   same wallet across IP addresses, VPN exits and Tor. Zignal uses shielded addresses only
@@ -546,7 +552,8 @@ address and when, is a separate problem, and the app can only solve part of it.
   the wallet's last sync stopped. A server that sees one sync stop and a later one start at
   the next block can guess they're the same wallet, across IP addresses and VPN exits. It
   doesn't learn from this which transactions are yours.
-- **Your own server:** point Zignal at a lightwalletd you run, with its own full node, and the
+- **Your own server:** point Zignal at a light server you run (lightwalletd, or another that
+  speaks the same protocol), with its own full node, and the
   whole "light server" column of the table is yours: nobody else learns your IP address from a
   sync, which blocks you download or which transactions you read. What it doesn't change:
   - your node passes the messages you send on to the Zcash network from its own IP address.
@@ -652,7 +659,7 @@ Run it again after pulling changes to `vendor/`.
 Then open `ios/Zignal/Zignal.xcodeproj`:
 - `cargo test` in `tools/tx-shape` builds and proves whole message transactions with the app's
   wallet library and compares them (5 tests, some minutes; it sends nothing).
-- Cmd+U runs the 208 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
+- Cmd+U runs the 216 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
   and the three-PIN vault; the Secure Enclave seal; storage, tamper checks and wipes;
   recovery phrases and restores; invites, contact names and the safety checks around them;
   sending, delivery, interrupted sends, "Tap to send again" and the line under each message;
@@ -914,9 +921,11 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 - **The next network upgrade (NU9):** a Zcash library that knows it, before it activates, on
   published librustzcash crates instead of Zignal's copy. For 20-second blocks (ZIP 223): the
-  height clock's new spacing, before they activate.
-- **Newer Swift packages:** the networking and TLS packages the SDK uses, checked like the Rust
-  ones were for build 11.
+  height clock's new spacing, before they activate. Light servers that run other software than
+  lightwalletd: ztreamer and Zinder are tested since build 12, Zaino is next. Default servers
+  that keep working when lightwalletd's support ends, and that accept Tor.
+- **SQLite.swift:** the one Swift package build 12 left where it was (0.16.0); its newer
+  versions change how it is used and need their own test.
 - **Syncing over Tor:** measure first how long block downloads take over Tor, then decide.
   Until then, a VPN or your own server hides your IP address while syncing.
 - **Hide which transactions the wallet reads.** Two ways are being measured: cover fetches,
@@ -975,6 +984,10 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-25 | `50de063` | Fixes from the outside review of build 10 |
 | 2026-12-28 | `7d7cd64` | The app says when the Zcash network looks paused |
 | 2026-12-28 | `5bf2710` | A short message when the server can't be reached; release `private-testing-11` follows with its docs |
+| 2026-12-29 | `b49bfab` | A message's transaction no longer shows a large balance; "not found" over Tor goes by the server's code |
+| 2026-12-29 | `dec7c29` | The app says when private payments look frozen, and suggests a new invite in older chats |
+| 2026-12-30 | `d86686a` | 14 Swift packages brought up to date |
+| 2026-12-30 | `b9e6119` | Blocks are asked for only up to the newest one, so ztreamer and Zinder servers work; release `private-testing-12` follows with its docs |
 
 ## Credits
 
