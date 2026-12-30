@@ -14,6 +14,13 @@ shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
 
 ## 2026-12-30
 
+### Docs, after build 12
+- **Notes for Zcash developers, note 10:** the ZODL SDK (9.2.0 and `main`) also asks for blocks
+  above the newest one, not only ECC's 4.0.0; a link to a shared test for light servers that now
+  has this case.
+- **README:** what is known about NU9; the advisory check of December 30, against all four lock
+  files, with the same findings; the Tor fixes are in build 11 and later.
+
 ### Changed
 - **Blocks are never asked for above the newest one.** The SDK copy asks for blocks in streams
   of up to 300 and did not end the last one at the newest block, so every sync ended with a

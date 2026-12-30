@@ -420,9 +420,9 @@ and a public Zinder server. We found two faults in the SDK and fixed both in our
   ztreamer checks the range first and refuses it as a whole ("range exceeds compact tip",
   `admit_range` in `crates/service/src/compact/blocks/mod.rs`), and the Zinder server answered
   with the same code. So with these two the sync never finished: near the tip the request is
-  always too long, however long one waits. Upstream's 4.0.0 and `main` have the same line (read
-  on December 30, 2026), so other apps on this SDK should see it too. Our fix ends the stream at
-  the last block of the sync range:
+  always too long, however long one waits. ECC's final 4.0.0 has the same line, and so do 9.2.0
+  and `main` of the ZODL SDK that continues it (read on December 30, 2026), so other apps on
+  either should see it too. Our fix ends the stream at the last block of the sync range:
   `min(max(downloadToHeight, range.lowerBound + 300), syncRange.upperBound)`. With it, both
   servers sync to the tip.
 - **"Transaction not found" over Tor went by the server's words.** For a transaction the server
@@ -445,6 +445,12 @@ and a public Zinder server. We found two faults in the SDK and fixed both in our
 - **Read, not tested:** a server that returns a refused send as a gRPC error instead of inside
   `SendResponse` (reported in the same thread for zaino-state 0.6.0). After a refused resend,
   Zignal now asks the server for the transaction by ID instead of reading the refusal.
+
+**A shared test.** [lwp-conformance](https://github.com/OyeyipoEmmanuel/lwp-conformance), by
+Emmanuel Oyeyipo, sends the same requests to light servers and compares how they fail. Since
+December 30 it has a case for a range that starts below the newest block and ends above it. In
+its published results lightwalletd sends the blocks it has and then the error, and every Zinder
+and ztreamer server refuses the whole request. We haven't run it ourselves.
 
 **What we don't know.** How Zaino answers a range that ends above its newest block: we haven't
 tested it. If you run one and want a wallet pointed at it, tell us.

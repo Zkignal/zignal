@@ -755,7 +755,7 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 - **Message length shows in the fee:** each memo adds an output, so the fee (and the number of
   actions in the transaction) shows roughly how long a message was. Padding to fixed sizes
   would hide it at a higher fee; that's on the roadmap.
-- **Remaining RustSec advisories** (checked December 27, 2026, against the three lock files):
+- **Remaining RustSec advisories** (checked December 30, 2026, against the four lock files):
   - in the SDK's Rust library, through arti (the Tor client, on for new profiles), with no
     compatible fix yet: `rsa` (RUSTSEC-2023-0071; the Marvin attack targets private-key
     decryption, and a Tor client only verifies signatures) and `crypto-bigint`
@@ -774,9 +774,9 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   and `curve25519-dalek` in the SDK's library. Details in
   `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
 - **Tor library version:** the Tor client is arti 0.49, which is Arti 2.9.0 of December 1,
-  2026, the newest as of December 27. Builds 6 to 10 used 0.44 (Arti 2.5.0), without the
+  2026, the newest as of December 29. Builds 6 to 10 used 0.44 (Arti 2.5.0), without the
   security fixes of three later releases, one of them rated high by the Tor Project
-  (TROVE-2026-047). Update to build 11 if you use Tor.
+  (TROVE-2026-047). Update to build 11 or later if you use Tor.
 - **Open app only:** messages arrive while the app is unlocked and synced. There are no push
   notifications, which would need a Zignal server. What arrived is marked new on the chat
   list, and optional reminders (notifications your iPhone makes, always the same words:
@@ -907,9 +907,15 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   - NU8 closes the Sapling pool to new deposits. Zignal uses only the current shielded pool,
     so nothing changes for it.
   - The light server you use must run NU8-ready software, or syncing stops until it does.
-- **NU9:** the next planned upgrade. It had no mainnet height as of December 27, 2026. Before it
-  activates, Zignal needs a Zcash library that knows it, or syncing and sending stop there
-  until the app is updated.
+- **NU9:** the next planned upgrade. Its developers aim for January 2027; as of December 30, 2026
+  the [draft](https://github.com/zcash/zips/pull/1629) had no height yet, for testnet or
+  mainnet. It is planned to replace the proofs of the shielded pool Zignal uses with
+  post-quantum ones (Hinoki).
+  - Before it activates, Zignal needs a Zcash library that knows it, or syncing and sending
+    stop there until the app is updated.
+  - The drafts still change, among them the size and the fee of a transaction. So we can't say
+    yet what a message will cost after NU9, or whether a wallet's balance needs a step of its
+    own first.
 - **20-second blocks (ZIP 223):** planned for a later upgrade, NU7.1, which was reported to
   have rough consensus on December 1, 2026. We found no activation date as of December 23,
   so blocks stay 25 seconds apart for now. Before it activates, Zignal needs a Zcash library
