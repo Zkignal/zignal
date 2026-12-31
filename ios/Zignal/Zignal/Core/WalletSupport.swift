@@ -888,6 +888,41 @@ enum PoolPause {
     static let chatHint = "Zcash's private payments look paused. A message sent now probably won't go out."
 }
 
+/// Chats made before build 8 use X25519, Ed25519 and ML-KEM-768, a step below what every new chat
+/// has (P-521 with ML-KEM-1024). They have a last day: after it nothing is written in them, what
+/// arrives is still shown, and a new invite starts a chat with the stronger encryption
+/// (`ProfileSession.olderChatEnded`). One date for everybody, on the chain's time, so both sides
+/// of a chat stop on the same day whatever their phones' clocks say.
+enum OlderChats {
+    /// The first second after `lastDay`, in Unix seconds (UTC).
+    static let end: UInt64 = 1_802_131_200
+    static let lastDay = "February 8, 2027"
+
+    static func haveEnded(at chainTime: UInt64) -> Bool { chainTime >= end }
+
+    /// Under the chat's name in the chat list, before and after.
+    static let rowBefore = "Read-only after \(lastDay)"
+    static let rowAfter = "Read-only: older encryption"
+}
+
+/// A phone below iOS 26 has no ML-KEM in its Secure Enclave, so what Zignal keeps there is sealed
+/// by P-256 alone (`DeviceSecrets`). The chat list says so, and that Zignal will need iOS 26.
+/// "Not now" puts it off for 30 days.
+enum OlderIOS {
+    static let pause: TimeInterval = 30 * 86_400
+    static let title = "Zignal will need iOS 26 or later"
+    static let note = "The keys Zignal keeps on this iPhone have a classical lock only. iOS 26 and later add a post-quantum one. Before the end of 2027 Zignal will stop working on older versions. iPhone 11 and newer can update: Settings > General > Software Update."
+
+    static var isOlder: Bool {
+        #if DEBUG
+        // Debug builds only, to preview the message on a newer iPhone: with the launch argument
+        // `-ZignalDebugOlderIOS YES`. Not in Release builds.
+        if UserDefaults.standard.bool(forKey: "ZignalDebugOlderIOS") { return true }
+        #endif
+        return !DeviceSecrets.postQuantumAvailable
+    }
+}
+
 /// The chain's time worked out from block height alone, to check the block times the light
 /// server supplies (a server could date a block weeks ahead). No phone clock and no network:
 /// anchored to checkpoints the SDK ships, and to the block spacing each network upgrade sets

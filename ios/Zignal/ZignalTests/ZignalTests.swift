@@ -2336,6 +2336,102 @@ struct NewChatSuggestionTests {
     }
 }
 
+/// Chats from before build 8 have a last day (`OlderChats`). After it nothing is written in them;
+/// they can still be read, linked and deleted. No other chat changes.
+@MainActor
+struct OlderChatsEndTests {
+    @Test func theDateInTheWordsIsTheDateInTheCode() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let last = Date(timeIntervalSince1970: TimeInterval(OlderChats.end - 1))
+        let day = calendar.dateComponents([.year, .month, .day], from: last)
+        #expect(day.year == 2027 && day.month == 2 && day.day == 8)
+        #expect(OlderChats.lastDay == "February 8, 2027")
+        #expect(!OlderChats.haveEnded(at: OlderChats.end - 1) && OlderChats.haveEnded(at: OlderChats.end))
+        #expect(OlderChats.rowBefore == "Read-only after February 8, 2027")
+    }
+
+    @Test func afterTheLastDayOnlyOlderChatsAreReadOnly() async throws {
+        let store = try makeTempStore()
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        var data = try ProfileSession.emptyData(keys: keys)
+        let old = try secureRandom(32)
+        let new = Data([2]) + (try secureRandom(66))
+        let demo = try secureRandom(32)
+        data.contacts = [Contact(id: old, name: "Sam", added: Date()),
+                         Contact(id: new, name: "Ana", added: Date()),
+                         Contact(id: demo, name: "Demo contact", isDemo: true, added: Date())]
+        try store.reset(with: [(data, keys)])
+        let before = try await ProfileSession.open(keys: keys, store: store)
+        #expect(before.canWrite(in: old) && before.canWrite(in: new) && before.canWrite(in: demo))
+        #expect(before.olderChatNote(old) == OlderChats.rowBefore)
+        #expect(before.olderChatNote(new) == nil && before.olderChatNote(demo) == nil)
+
+        data.olderChatsEnded = true
+        try store.reset(with: [(data, keys)])
+        let after = try await ProfileSession.open(keys: keys, store: store)
+        #expect(after.olderChatEnded(old) && !after.canWrite(in: old))
+        #expect(!after.suggestsNewChat(old))
+        #expect(after.olderChatNote(old) == OlderChats.rowAfter)
+        #expect(after.canWrite(in: new) && after.canWrite(in: demo))
+        #expect(!after.olderChatEnded(new) && !after.olderChatEnded(demo))
+        // It can still be linked to a new chat with the same person.
+        #expect(after.linkableOldChats.map(\.id) == [old])
+        // Nothing goes out, and nothing is kept as if it had.
+        await after.send("hello", to: old)
+        #expect(after.errorText == ZignalError.olderChatEnded.errorDescription)
+        #expect(after.messages(with: old).isEmpty)
+        // Kept across a save and a lock.
+        after.rename(old, to: "Samuel")
+        let again = try await ProfileSession.open(keys: keys, store: store)
+        #expect(again.olderChatsEnded && !again.canWrite(in: old))
+    }
+}
+
+/// An iPhone below iOS 26 is told that Zignal will need it (`OlderIOS`). "Not now" puts it off
+/// for 30 days.
+@MainActor
+struct OlderIOSTests {
+    @Test func onlyOlderPhonesAreToldAndNotNowIsKept() async throws {
+        let store = try makeTempStore()
+        let keys = try ProfileKeyset(secret: secureRandom(32))
+        try store.reset(with: [(try ProfileSession.emptyData(keys: keys), keys)])
+        let session = try await ProfileSession.open(keys: keys, store: store)
+        let now = Date(timeIntervalSince1970: 1_799_000_000)
+        #expect(!session.suggestsNewerIOS(now: now, older: false))
+        #expect(session.suggestsNewerIOS(now: now, older: true))
+        session.putOffNewerIOS(now: now)
+        #expect(!session.suggestsNewerIOS(now: now.addingTimeInterval(OlderIOS.pause - 1), older: true))
+        #expect(session.suggestsNewerIOS(now: now.addingTimeInterval(OlderIOS.pause), older: true))
+        let again = try await ProfileSession.open(keys: keys, store: store)
+        #expect(!again.suggestsNewerIOS(now: now, older: true))
+    }
+}
+
+/// A server that follows other network rules than this app: either Zignal needs an update, or the
+/// server missed the last upgrade (`RulesTrouble`).
+@MainActor
+struct RulesTroubleTests {
+    @Test func rulesThisVersionDoesntKnowMeanUpdateZignal() {
+        // NU9's number in the drafts of December 2026.
+        #expect(RulesTrouble.of(RulesTrouble.sample(found: 0x3d9f_4c21)) == .appIsOld)
+        // The one before NU8: the server is behind, not Zignal.
+        #expect(RulesTrouble.of(RulesTrouble.sample(found: 0x7719_0ad9)) == .serverIsOld)
+        #expect(RulesTrouble.of(ZignalError.walletNotReady) == nil)
+        #expect(RulesTrouble.of(CancellationError()) == nil)
+    }
+
+    @Test func theWordsSayWhatToDo() {
+        #expect(RulesTrouble.appIsOld.status == "Update Zignal")
+        #expect(RulesTrouble.appIsOld.smallPrint == nil)
+        #expect(RulesTrouble.serverIsOld.status == "The server is out of date")
+        #expect(RulesTrouble.serverIsOld.smallPrint?.contains("another server under Network") == true)
+        #expect(RulesTrouble.isStatus(.failed("Update Zignal")) && RulesTrouble.isStatus(.failed("The server is out of date")))
+        #expect(!RulesTrouble.isStatus(.ready) && !RulesTrouble.isStatus(.failed("Something else")))
+        #expect(RulesTrouble.note.contains("Your chats are safe on this phone"))
+    }
+}
+
 /// A sync that fails because the server can't be reached, or answers with an error, says so
 /// in a few words in the wallet row, and small print under it says what that means and what
 /// to do (`ServerTrouble`). Tor's own words stay.

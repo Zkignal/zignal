@@ -95,6 +95,9 @@ final class ProfileSession {
     /// Chats that can't be sent in any more, as the inbox records them (`chatStatus`). Open
     /// chats aren't listed. Read again after anything that can change them.
     private(set) var chatStatuses: [Data: ZkwChatStatus] = [:]
+    /// Chats from before build 8 have had their last day (`ProfileData.olderChatsEnded`).
+    private(set) var olderChatsEnded: Bool
+    private(set) var olderIOSAskAfter: Date?
     /// The hour of the chain's time at which the inbox last erased what is past its time
     /// (`refreshFromWallet`), so that runs once an hour, not on every pass.
     @ObservationIgnored private var lastExpireHour: UInt64?
@@ -120,6 +123,8 @@ final class ProfileSession {
         wipeCleanPasses = loaded.data.wipeCleanPasses
         acceptedInvites = loaded.data.acceptedInvites ?? []
         inviteNames = loaded.data.inviteNames ?? []
+        olderChatsEnded = loaded.data.olderChatsEnded ?? false
+        olderIOSAskAfter = loaded.data.olderIOSAskAfter
         chatStatuses = Self.statuses(of: loaded.inbox, contacts: loaded.data.contacts)
     }
 
@@ -235,7 +240,8 @@ final class ProfileSession {
         chatStatuses[peer] ?? .open
     }
 
-    /// A chat made before build 8 (protocol v0.3). It keeps working; new chats are build 8.
+    /// A chat made before build 8 (protocol v0.3). It works until `OlderChats.lastDay`; new chats
+    /// are build 8.
     /// The two kinds have different identity keys: 32 bytes here, 67 in build 8.
     func isOldChat(_ peer: Data) -> Bool {
         peer.count == 32
@@ -244,19 +250,63 @@ final class ProfileSession {
     /// How long "Not now" puts off the suggestion below.
     static let newChatPause: TimeInterval = 7 * 86_400
 
-    /// Whether to suggest a new invite in this chat: it is open, was made before build 8, and
-    /// "Not now" wasn't tapped in the last 7 days. Only a suggestion: the chat keeps working.
-    func suggestsNewChat(_ peer: Data, now: Date = Date()) -> Bool {
+    /// A chat from before build 8 that was neither linked to a newer one nor ended by the
+    /// contact. Not the demo contact, whose messages never leave the phone.
+    private func isOpenOlderChat(_ peer: Data) -> Bool {
         #if DEBUG
-        // Debug builds only, to preview the suggestion on a phone without such a chat: with the
-        // launch argument `-ZignalDebugOldChats YES`, every chat counts. Not in Release builds.
+        // Debug builds only, to preview these chats on a phone without one: with the launch
+        // argument `-ZignalDebugOldChats YES`, every chat counts. Not in Release builds.
         let preview = UserDefaults.standard.bool(forKey: "ZignalDebugOldChats")
         #else
         let preview = false
         #endif
-        guard let contact = contact(peer), !contact.isDemo, isOldChat(peer) || preview, chatStatus(peer) == .open else { return false }
-        guard let after = contact.newChatAskAfter else { return true }
+        guard let contact = contact(peer), !contact.isDemo else { return false }
+        return (isOldChat(peer) || preview) && chatStatus(peer) == .open
+    }
+
+    /// A chat from before build 8 whose last day has passed (`OlderChats`): read-only. What
+    /// arrives in it is still shown, and it can still be linked to a new chat or deleted.
+    func olderChatEnded(_ peer: Data) -> Bool {
+        #if DEBUG
+        // Debug builds only: with `-ZignalDebugOldChatsEnded YES` as well, that day has passed.
+        let preview = UserDefaults.standard.bool(forKey: "ZignalDebugOldChatsEnded")
+        #else
+        let preview = false
+        #endif
+        return (olderChatsEnded || preview) && isOpenOlderChat(peer)
+    }
+
+    /// Whether a message can be written in this chat.
+    func canWrite(in peer: Data) -> Bool {
+        chatStatus(peer) == .open && !olderChatEnded(peer)
+    }
+
+    /// What the chat list says under an older chat's name. Nil for every other chat.
+    func olderChatNote(_ peer: Data) -> String? {
+        guard isOpenOlderChat(peer) else { return nil }
+        return olderChatEnded(peer) ? OlderChats.rowAfter : OlderChats.rowBefore
+    }
+
+    /// Whether to suggest a new invite in this chat: it is open, was made before build 8, and
+    /// "Not now" wasn't tapped in the last 7 days. After the last day the chat says so itself.
+    func suggestsNewChat(_ peer: Data, now: Date = Date()) -> Bool {
+        guard isOpenOlderChat(peer), !olderChatEnded(peer) else { return false }
+        guard let after = contact(peer)?.newChatAskAfter else { return true }
         return now >= after
+    }
+
+    /// Whether to say that this iPhone needs iOS 26 (`OlderIOS`).
+    func suggestsNewerIOS(now: Date = Date(), older: Bool = OlderIOS.isOlder) -> Bool {
+        guard older else { return false }
+        guard let after = olderIOSAskAfter else { return true }
+        return now >= after
+    }
+
+    /// "Not now".
+    func putOffNewerIOS(now: Date = Date()) {
+        guard !isClosed else { return }
+        olderIOSAskAfter = now.addingTimeInterval(OlderIOS.pause)
+        persist()
     }
 
     /// "Not now".
@@ -282,7 +332,7 @@ final class ProfileSession {
     /// Why nothing can be sent in this chat, or nil when it can.
     private func sendRefusal(_ peer: Data) -> ZignalError? {
         switch chatStatus(peer) {
-        case .open: nil
+        case .open: olderChatEnded(peer) ? .olderChatEnded : nil
         case .replaced: .chatReplaced
         case .endedByContact: .chatEnded
         }
@@ -479,6 +529,11 @@ final class ProfileSession {
             return
         }
         guard !isClosed else { return }
+        // The last day may have passed since the last sync, or in a chat open right now.
+        if isOpenOlderChat(peer), OlderChats.haveEnded(at: now) {
+            errorText = ZignalError.olderChatEnded.errorDescription
+            return
+        }
         // The address this contact gave with their first message is checked in full before
         // any keys move, as an invite's is (`ContactAddress`): a damaged one, or one without
         // an Orchard receiver, would fail at every send.
@@ -585,6 +640,10 @@ final class ProfileSession {
         }
         guard !isClosed, let current = messages.first(where: { $0.id == id }), current.status == .failed,
               let saved = current.pendingMemos, let first = saved.first else { return }
+        if isOpenOlderChat(current.peer), OlderChats.haveEnded(at: now) {
+            errorText = ZignalError.olderChatEnded.errorDescription
+            return
+        }
         // A chat's first message can't be read once its invite has ended (the same hour's margin
         // as in `acceptInvite`): sending it again would pay its fee, and its postage, for nothing.
         if let expires = current.inviteExpires, now &+ 3_600 > expires {
@@ -780,6 +839,12 @@ final class ProfileSession {
                 if let agreedNow, lastExpireHour != agreedNow / 3_600 {
                     try inbox.expire(now: agreedNow)
                     lastExpireHour = agreedNow / 3_600
+                    changed = true
+                }
+                // The last day of the chats from before build 8 has passed. Kept, so the chats
+                // say so at the next unlock too, before the wallet has synced.
+                if let agreedNow, !olderChatsEnded, OlderChats.haveEnded(at: agreedNow) {
+                    olderChatsEnded = true
                     changed = true
                 }
                 // A chat's first message before anything else, so a second message sent right
@@ -1168,7 +1233,9 @@ final class ProfileSession {
                                acceptedInvites: acceptedInvites.isEmpty ? nil : acceptedInvites,
                                walletDateNeeded: walletDateNeeded ? true : nil,
                                walletStartHeight: walletStartHeight,
-                               inviteNames: inviteNames.isEmpty ? nil : inviteNames)
+                               inviteNames: inviteNames.isEmpty ? nil : inviteNames,
+                               olderChatsEnded: olderChatsEnded ? true : nil,
+                               olderIOSAskAfter: olderIOSAskAfter)
         try data.seal(inbox: inbox, demo: demo, keys: keys)
         try store.save(data, keys)
     }

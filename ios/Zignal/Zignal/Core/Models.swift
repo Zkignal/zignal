@@ -50,6 +50,12 @@ struct ProfileData: Codable, Equatable {
     /// oldest first. Each goes to the contact when that invite's first message arrives, and
     /// is dropped once the invite is too old to be answered. Nil when there are none.
     var inviteNames: [InviteName]?
+    /// True once the chain's time has passed `OlderChats.end`: chats from before build 8 are
+    /// read-only from then on. Nil before that.
+    var olderChatsEnded: Bool?
+    /// Don't show the notice about older iOS versions before this date ("Not now", `OlderIOS`).
+    /// Nil when that was never tapped.
+    var olderIOSAskAfter: Date?
 }
 
 /// Profiles being restored from their recovery phrases, waiting for PINs to be set: the real

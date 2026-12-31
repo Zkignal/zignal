@@ -55,6 +55,9 @@ final class WalletEngine {
     /// error: what that means and what to do (`ServerTrouble`), shown in small print under the
     /// wallet row, which then says only `ServerTrouble.status`. Nil otherwise.
     private(set) var serverTrouble: String?
+    /// The Zcash network has moved to rules this version doesn't know: nothing can be sent or
+    /// read until Zignal is updated (`RulesTrouble`).
+    var needsUpdate: Bool { phase == .failed(RulesTrouble.appIsOld.status) }
 
     /// Prepared and able to build transactions (also while it keeps syncing).
     var canTransact: Bool {
@@ -509,10 +512,22 @@ final class WalletEngine {
             if ServerTrouble.isServer(error) {
                 phase = .failed(ServerTrouble.status(for: error))
                 trouble = ServerTrouble.detail(for: error)
+            } else if let rules = RulesTrouble.of(error) {
+                // The server follows other network rules than this app (`RulesTrouble`).
+                phase = .failed(rules.status)
+                trouble = rules.smallPrint
             } else {
                 phase = .failed(AppModel.describe(error))
             }
         }
+        #if DEBUG
+        // Debug builds only, to preview the message: with the launch argument
+        // `-ZignalDebugUpdateNeeded YES`, a finished sync counts as one that met new network
+        // rules. Not in Release builds.
+        if phase == .ready, UserDefaults.standard.bool(forKey: "ZignalDebugUpdateNeeded") {
+            phase = .failed(RulesTrouble.appIsOld.status)
+        }
+        #endif
         if serverTrouble != trouble { serverTrouble = trouble }
         if let id = account?.id, let balance = state.accountsBalances[id] {
             let pools = [balance.saplingBalance, balance.orchardBalance, balance.ironwoodBalance]
@@ -818,6 +833,64 @@ enum ServerTrouble {
     /// The last block the SDK asks a server for (`BlockStreamEnd`), for the tests.
     static func lastBlockAsked(from: Int, wanted: Int, newest: Int) -> Int {
         BlockStreamEnd.height(from: from, downloadTo: wanted, span: 300, lastBlock: newest)
+    }
+    #endif
+}
+
+/// Each Zcash upgrade gives the network's rules a new number (the consensus branch ID). The SDK
+/// asks the light server for it before every sync and stops when it isn't the one this version
+/// expects at that height. That has two causes, told apart by whether this version knows the
+/// server's number: the network has moved on and Zignal needs an update, or the server's own
+/// node missed the last upgrade. It is the server's word, so the update text names another
+/// server too. Nothing is deleted or changed because of it.
+enum RulesTrouble {
+    case appIsOld, serverIsOld
+
+    /// Every number up to NU8, from the wallet library's `consensus.rs`. NU9's is added with the
+    /// library update that supports it.
+    static let known: Set<UInt32> = [
+        0, 0x5ba8_1b19, 0x76b8_09bb, 0x2bb4_0e60, 0xf5b9_230b, 0xe9ff_75a6, 0xc2d6_d0b4,
+        0xc8e7_1055, 0x4dec_4df0, 0x5437_f330, 0x37a5_165b, 0x7719_0ad9, 0x42e1_3092,
+    ]
+
+    /// Nil for any other error.
+    static func of(_ error: Error) -> RulesTrouble? {
+        guard let error = error as? ZcashError,
+              case .compactBlockProcessorWrongConsensusBranchId(_, let found) = error else { return nil }
+        return known.contains(UInt32(bitPattern: found)) ? .serverIsOld : .appIsOld
+    }
+
+    /// The wallet row's words.
+    var status: String {
+        switch self {
+        case .appIsOld: "Update Zignal"
+        case .serverIsOld: "The server is out of date"
+        }
+    }
+
+    /// Small print under the wallet row. None for an app that needs an update: the chat list
+    /// says that at the top (`title`, `note`).
+    var smallPrint: String? {
+        switch self {
+        case .appIsOld: nil
+        case .serverIsOld: "This server missed Zcash's last upgrade. Your chats and your ZEC are safe. Choose another server under Network."
+        }
+    }
+
+    /// The chat list's heading when Zignal needs an update, and the words under it.
+    static let title = "Update Zignal to keep chatting"
+    static let note = "The Zcash network has new rules that this version doesn't know, so it can't send or read messages. Your chats are safe on this phone and your ZEC stays where it is. Get the newest Zignal from where you installed it. If you have it already, choose another server under Network."
+    /// Under a chat's message field.
+    static let chatHint = "Zignal needs an update before it can send. See the chat list."
+
+    static func isStatus(_ phase: WalletEngine.Phase) -> Bool {
+        phase == .failed(appIsOld.status) || phase == .failed(serverIsOld.status)
+    }
+
+    #if DEBUG
+    /// For the tests, which can't name the SDK's own error types. Not in Release builds.
+    static func sample(found: UInt32) -> Error {
+        ZcashError.compactBlockProcessorWrongConsensusBranchId(0x42e1_3092, Int32(bitPattern: found))
     }
     #endif
 }

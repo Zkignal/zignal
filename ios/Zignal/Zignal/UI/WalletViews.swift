@@ -35,7 +35,9 @@ struct WalletSection: View {
                     }
                     // A server that can't be reached, or is behind: the row says so in a few words,
                     // and this says what it means and what to do (`ServerTrouble`).
-                    if ServerTrouble.isStatus(wallet.phase), let trouble = wallet.serverTrouble {
+                    // The same for one that missed Zcash's last upgrade (`RulesTrouble`).
+                    if ServerTrouble.isStatus(wallet.phase) || RulesTrouble.isStatus(wallet.phase),
+                       let trouble = wallet.serverTrouble {
                         Text(trouble)
                             .font(.caption)
                             .foregroundStyle(.secondary)

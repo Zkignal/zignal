@@ -38,7 +38,13 @@ struct ChatListView: View {
                         Text("A block's date is more than a day away from what its place in the chain says. Messages are still sent and read by the chain's height, so nothing is lost, but new invites and clean-up wait until the times match. Choose another server under Network.")
                     }
                 }
-                if session.wallet?.networkPaused == true {
+                if session.wallet?.needsUpdate == true {
+                    Section {
+                        Label(RulesTrouble.title, systemImage: "arrow.down.circle")
+                    } footer: {
+                        Text(RulesTrouble.note)
+                    }
+                } else if session.wallet?.networkPaused == true {
                     Section {
                         Label(NetworkPause.title, systemImage: "pause.circle")
                     } footer: {
@@ -49,6 +55,14 @@ struct ChatListView: View {
                         Label(PoolPause.title, systemImage: "pause.circle")
                     } footer: {
                         Text(PoolPause.note)
+                    }
+                }
+                if session.suggestsNewerIOS() {
+                    Section {
+                        Label(OlderIOS.title, systemImage: "iphone.gen3")
+                        Button("Not now") { session.putOffNewerIOS() }
+                    } footer: {
+                        Text(OlderIOS.note)
                     }
                 }
                 if session.cameBackWithoutChats {
@@ -74,7 +88,8 @@ struct ChatListView: View {
                         NavigationLink(value: contact.id) {
                             ChatRow(contact: contact, last: session.lastMessage(with: contact.id),
                                     unread: session.unreadCount(with: contact.id),
-                                    status: session.chatStatus(contact.id))
+                                    status: session.chatStatus(contact.id),
+                                    olderNote: session.olderChatNote(contact.id))
                         }
                     }
                 }
@@ -136,11 +151,13 @@ private struct ChatRow: View {
     /// Received messages that haven't been on screen yet.
     let unread: Int
     let status: ZkwChatStatus
+    /// For a chat from before build 8: its last day, or that it has passed (`OlderChats`).
+    let olderNote: String?
 
-    /// Said under the name of a chat that can't be sent in any more.
+    /// Said under the name of a chat that can't be sent in any more, or not for much longer.
     private var statusText: String? {
         switch status {
-        case .open: nil
+        case .open: olderNote
         case .replaced: "Continues in a newer chat"
         case .endedByContact: "Ended by contact"
         }
@@ -224,7 +241,7 @@ struct ConversationView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if session.chatStatus(peer) == .open { composer } else { closedBar }
+            if session.canWrite(in: peer) { composer } else { closedBar }
         }
         .navigationTitle(session.contact(peer)?.name ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -275,7 +292,8 @@ struct ConversationView: View {
             case .endedByContact:
                 Text("\(session.contact(peer)?.name ?? "Your contact") ended this chat. To talk again, one of you scans a new invite from the other.")
             case .open:
-                EmptyView()
+                // Only a chat from before build 8 gets here: its last day has passed.
+                NewChatSuggestion(session: session, peer: peer, over: true)
             }
             Button("Delete this chat", systemImage: "trash", role: .destructive) { confirmDelete = true }
         }
@@ -330,7 +348,7 @@ struct ConversationView: View {
     private static let smallestFee: Int64 = 2_000
 
     private var canSend: Bool {
-        guard session.contact(peer) != nil, session.chatStatus(peer) == .open, !tooLong,
+        guard session.contact(peer) != nil, session.canWrite(in: peer), !tooLong,
               !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return isDemo || walletHint == nil
     }
@@ -342,6 +360,7 @@ struct ConversationView: View {
         guard let wallet = session.wallet else {
             return "The wallet is starting. Sending turns on when it's ready."
         }
+        if wallet.needsUpdate { return RulesTrouble.chatHint }
         if case .failed = wallet.phase {
             return "The wallet stopped with an error. See Wallet on the chat list."
         }
@@ -373,20 +392,26 @@ struct ConversationView: View {
 }
 
 /// Above the message field of a chat made before build 8 (`ProfileSession.suggestsNewChat`): it
-/// keeps working, but a new invite brings the stronger encryption.
+/// has a last day (`OlderChats`), and a new invite brings the stronger encryption. After that
+/// day, in place of the message field (`over`).
 private struct NewChatSuggestion: View {
     let session: ProfileSession
     let peer: Data
+    var over = false
     @State private var showInvite = false
+
+    private var name: String { session.contact(peer)?.name ?? "your contact" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("This chat uses Zignal's older encryption. Show \(session.contact(peer)?.name ?? "your contact") a new invite to move to the stronger one, then link the two chats from the new chat's Contact info.")
+            Text(over
+                 ? "This chat uses Zignal's older encryption and is read-only now. Messages that still arrive are shown. To keep talking, show \(name) a new invite, then link the two chats from the new chat's Contact info."
+                 : "This chat uses Zignal's older encryption and becomes read-only after \(OlderChats.lastDay). Show \(name) a new invite to move to the stronger one, then link the two chats from the new chat's Contact info.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 Button("New invite", systemImage: "qrcode") { showInvite = true }
-                Button("Not now") { session.putOffNewChat(peer) }
+                if !over { Button("Not now") { session.putOffNewChat(peer) } }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -563,7 +588,7 @@ struct ContactInfoView: View {
             Section {
                 Label("Made before the encryption update", systemImage: "clock.arrow.circlepath")
             } footer: {
-                Text("It still works. For the stronger encryption (P-521 with ML-KEM-1024), start a new chat with a new invite, then link it to this one from the new chat's Contact info.")
+                Text("\(session.olderChatEnded(peer) ? "It is read-only now." : "It becomes read-only after \(OlderChats.lastDay).") For the stronger encryption (P-521 with ML-KEM-1024), start a new chat with a new invite, then link it to this one from the new chat's Contact info.")
             }
         } else if let old = session.oldChat(linkedTo: peer) {
             Section {

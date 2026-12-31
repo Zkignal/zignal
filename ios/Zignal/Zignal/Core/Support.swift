@@ -40,6 +40,8 @@ enum ZignalError: LocalizedError {
     case chatReplaced
     /// The contact deleted the chat and said so.
     case chatEnded
+    /// A chat from before build 8, after its last day (`OlderChats`).
+    case olderChatEnded
     /// "Delete and inform contact": the chat is gone from this phone, but the notice didn't go out.
     case closeNotSent
 
@@ -73,6 +75,7 @@ enum ZignalError: LocalizedError {
         case .postageNotCovered: "This wallet can't cover that postage and still send a few messages of its own. Nothing was sent. Pick a smaller amount, or none."
         case .chatReplaced: "This chat continues in a newer one with the same person. Send from there."
         case .chatEnded: "Your contact ended this chat. To talk again, one of you scans a new invite from the other."
+        case .olderChatEnded: "This chat uses Zignal's older encryption and is read-only now. To keep talking, one of you scans a new invite from the other."
         case .closeNotSent: "The chat was deleted from this phone, but the message telling your contact didn't go out. They aren't told, and nothing more from them will be read."
         }
     }
