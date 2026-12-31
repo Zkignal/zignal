@@ -30,7 +30,7 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 
 | Date | Change |
 |---|---|
-| Dec 31 | **Older chats get a last day, and Zignal says when it needs an update.** Chats from before build 8 become read-only after February 8, 2027: they stay on the phone, and a new invite moves you to the stronger encryption. If the Zcash network moves to rules this version doesn't know, the chat list says "Update Zignal to keep chatting" instead of "Something went wrong"; a server that missed the last upgrade is named as the one that is out of date. An iPhone below iOS 26 is told that Zignal will need iOS 26 before the end of 2027. |
+| Dec 31 | **Older chats get a last day, and Zignal says when it needs an update.** Chats from before build 8 become read-only after February 8, 2027: they stay on the phone, and a new invite moves you to the stronger encryption. If the Zcash network moves to rules this version doesn't know, the chat list says "Update Zignal to keep chatting" instead of "Something went wrong"; a server that missed the last upgrade is named as the one that is out of date. An iPhone below iOS 26 is told that Zignal will need iOS 26 before the end of 2027. (`2680a3a`) |
 | Dec 30 | **A message no longer shows that the wallet holds a lot.** With more than 0.2 ZEC in one or a few notes, a message's transaction had up to three extra actions, which anyone can count. Change now comes back as one note, so a short message has 2 actions with 0.01 ZEC in the wallet or with 5. To send several messages in a row from one note, tap Prepare once. (`b49bfab`) |
 | Dec 30 | **Zignal works with newer light server software.** At the end of every sync, the wallet library asked for blocks that don't exist yet. lightwalletd, which Zignal's default servers run, lets that pass; two newer programs, ztreamer and Zinder, refuse it, so the wallet never got up to date with them. It now asks only for blocks that exist. Over Tor, a transaction the server doesn't know is recognised by the server's code, not by its wording, and when a server turns Tor away, the message says so. (`b49bfab` `dec7c29` `b9e6119`) |
 | Dec 30 | **Zignal says when private payments look frozen, and suggests a new invite in older chats.** When an hour of blocks holds no private payment at all, the wallet row says "Private pool paused", and each chat says that a message sent now probably won't go out. A chat from before build 8 suggests a new invite above the message field, for the stronger encryption; "Not now" puts it off for 7 days. 14 of the 21 Swift packages moved to their newest versions. (`dec7c29` `d86686a`) |
@@ -763,23 +763,21 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 - **Message length shows in the fee:** each memo adds an output, so the fee (and the number of
   actions in the transaction) shows roughly how long a message was. Padding to fixed sizes
   would hide it at a higher fee; that's on the roadmap.
-- **Remaining RustSec advisories** (checked December 30, 2026, against the four lock files):
+- **Remaining RustSec advisories** (checked December 31, 2026, against the four lock files;
+  none in the messaging core, its Swift bindings or `tools/tx-shape`):
   - in the SDK's Rust library, through arti (the Tor client, on for new profiles), with no
     compatible fix yet: `rsa` (RUSTSEC-2023-0071; the Marvin attack targets private-key
     decryption, and a Tor client only verifies signatures) and `crypto-bigint`
     (RUSTSEC-2026-0387; used for SSH key parsing for onion services, which Zignal doesn't
     use);
-  - in the messaging core and its Swift bindings: `curve25519-dalek` 4.1.3
-    (RUSTSEC-2026-0620), wrong results in its AVX-512 backend, which only x86-64 builds use.
-    iPhones and Apple-silicon Macs are arm64. It comes in through `x25519-dalek` and
-    `ed25519-dalek`, which chats from before build 8 use;
   - marked unmaintained, with no known vulnerability: `chrono`, `humantime`, `bincode` and
     `paste` in the SDK's library (RUSTSEC-2026-0543, RUSTSEC-2026-0542, RUSTSEC-2025-0141,
     RUSTSEC-2024-0436); `basic-toml` (RUSTSEC-2026-0374), `bincode` and `paste` in the
     bindings, through UniFFI, which generates them.
 
   Build 11 cleared the ones listed here before for SQLite, `rustix`, `url` and `serde_json`,
-  and `curve25519-dalek` in the SDK's library. Details in
+  and `curve25519-dalek` in the SDK's library; build 13 clears it in the core and the bindings
+  (4.1.4). Details in
   `vendor/zcash-swift-wallet-sdk/ZIGNAL-PATCHES.md`.
 - **Tor library version:** the Tor client is arti 0.49, which is Arti 2.9.0 of December 1,
   2026, the newest as of December 29. Builds 6 to 10 used 0.44 (Arti 2.5.0), without the
@@ -1003,6 +1001,7 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-29 | `dec7c29` | The app says when private payments look frozen, and suggests a new invite in older chats |
 | 2026-12-30 | `d86686a` | 14 Swift packages brought up to date |
 | 2026-12-30 | `b9e6119` | Blocks are asked for only up to the newest one, so ztreamer and Zinder servers work; release `private-testing-12` follows with its docs |
+| 2026-12-31 | `2680a3a` | Older chats get a last day; the app says when it needs an update |
 
 ## Credits
 

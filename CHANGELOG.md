@@ -21,16 +21,28 @@ shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
   checked against the block's height, not the phone's clock) the message field gives way to an
   offer of a new invite. What arrives is still shown, and the chat can still be linked to a
   new one or deleted, with or without telling the contact. Messages that weren't sent can't be
-  sent again in it. (The commit before these docs.)
+  sent again in it. (`2680a3a`)
 - **"Update Zignal to keep chatting".** The SDK stops a sync when the server's number for the
   network's rules (the consensus branch ID) isn't the one it expects, and the app said only
   "Something went wrong". Now a number this version doesn't know means that Zignal needs an
   update, and the chat list, the wallet row and each chat say so. A number it does know means
   that the server missed the last upgrade; the wallet row says that and to choose another.
-  Nothing is deleted or changed because of it. (The commit before these docs.)
+  Nothing is deleted or changed because of it. (`2680a3a`)
 - **A notice below iOS 26:** the keys Zignal keeps on the phone are sealed by P-256 alone there,
   and Zignal will need iOS 26 or later before the end of 2027. "Not now" puts it off for 30
-  days. iOS 17 and later still work. (The commit before these docs.)
+  days. iOS 17 and later still work. (`2680a3a`)
+
+### Fixed, from an outside review of build 12
+- **A message sent again never counts as sent because of a server's words.** When a server
+  refuses it, Zignal asks for the transaction by ID. If that question failed too, the word
+  "already" in the refusal was enough to show the message as sent, though it can also mean a
+  spent note. Now only the server's answer counts; otherwise the message shows as not sent, and
+  sending it again uses the same transaction and the same fee. (The code commit before these
+  docs.)
+- **`curve25519-dalek` 4.1.4** in the core, the Swift bindings and `tools/tx-shape`, for
+  RUSTSEC-2026-0620. The fault is in code that only x86-64 processors run, so iPhones never had
+  it. Every change from 4.1.3 was read; outside that code only tests, comments and compiler
+  settings differ. (The same commit.)
 
 ### Checked
 - 221 app tests and 2 UI tests. On an iPhone, with debug-only launch arguments: the update
