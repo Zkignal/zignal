@@ -115,11 +115,13 @@ enum ServerText {
             : "The light server didn't accept the message. Its answer: \"\(said)\""
     }
 
-    /// Whether a refused transaction is one the server has already, from an earlier try. The
-    /// server was asked for it by ID, and that answer counts (`serverHasIt`). Only when it
-    /// couldn't be asked (nil) do its words decide, which other servers may choose differently.
-    static func hasItAlready(_ words: String, serverHasIt: Bool?) -> Bool {
-        serverHasIt ?? words.localizedCaseInsensitiveContains("already")
+    /// Whether a refused transaction is one the server has already, from an earlier try. Only the
+    /// server's answer to a question about that transaction counts. When it couldn't be asked
+    /// (nil), the message shows as not sent: the words of a refusal can say "already" about
+    /// something else (a spent note, say), and sending again is safe, because it is the same
+    /// transaction with the same fee.
+    static func hasItAlready(_ serverHasIt: Bool?) -> Bool {
+        serverHasIt == true
     }
 }
 

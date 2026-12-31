@@ -2196,13 +2196,10 @@ struct ServerTextTests {
     /// A refusal because the server has the transaction already means it was sent. The server's
     /// answer to a question about that transaction decides, not the words of the refusal.
     @Test func aTransactionTheServerHasCountsAsSentWhateverItsWords() {
-        #expect(ServerText.hasItAlready("-25: duplicate", serverHasIt: true))
-        #expect(ServerText.hasItAlready("", serverHasIt: true))
-        // It says "already", but about something else: it doesn't have this transaction.
-        #expect(!ServerText.hasItAlready("nullifier already in the chain", serverHasIt: false))
-        // It couldn't be asked: then its words decide, as before.
-        #expect(ServerText.hasItAlready("transaction Already in mempool", serverHasIt: nil))
-        #expect(!ServerText.hasItAlready("fee too low", serverHasIt: nil))
+        #expect(ServerText.hasItAlready(true))
+        #expect(!ServerText.hasItAlready(false))
+        // It couldn't be asked: the refusal stands, and the message can be sent again.
+        #expect(!ServerText.hasItAlready(nil))
     }
 }
 

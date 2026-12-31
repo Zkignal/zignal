@@ -411,7 +411,7 @@ final class WalletEngine {
             // Refused because the server has it already (from the first try or the SDK's own
             // resend)? Servers word that differently, so it is asked for the transaction by ID.
             let known = try? await sync.serverHasTransaction(txid)
-            if ServerText.hasItAlready(message, serverHasIt: known) { return }
+            if ServerText.hasItAlready(known) { return }
             throw ZignalError.serverRefused(message)
         case .unreachable, .notAttempted:
             throw ZignalError.sendRejected("The server couldn't be reached. It will be tried again.")
