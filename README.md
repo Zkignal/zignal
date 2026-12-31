@@ -30,6 +30,7 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 
 | Date | Change |
 |---|---|
+| Dec 31 | **Older chats get a last day, and Zignal says when it needs an update.** Chats from before build 8 become read-only after February 8, 2027: they stay on the phone, and a new invite moves you to the stronger encryption. If the Zcash network moves to rules this version doesn't know, the chat list says "Update Zignal to keep chatting" instead of "Something went wrong"; a server that missed the last upgrade is named as the one that is out of date. An iPhone below iOS 26 is told that Zignal will need iOS 26 before the end of 2027. |
 | Dec 30 | **A message no longer shows that the wallet holds a lot.** With more than 0.2 ZEC in one or a few notes, a message's transaction had up to three extra actions, which anyone can count. Change now comes back as one note, so a short message has 2 actions with 0.01 ZEC in the wallet or with 5. To send several messages in a row from one note, tap Prepare once. (`b49bfab`) |
 | Dec 30 | **Zignal works with newer light server software.** At the end of every sync, the wallet library asked for blocks that don't exist yet. lightwalletd, which Zignal's default servers run, lets that pass; two newer programs, ztreamer and Zinder, refuse it, so the wallet never got up to date with them. It now asks only for blocks that exist. Over Tor, a transaction the server doesn't know is recognised by the server's code, not by its wording, and when a server turns Tor away, the message says so. (`b49bfab` `dec7c29` `b9e6119`) |
 | Dec 30 | **Zignal says when private payments look frozen, and suggests a new invite in older chats.** When an hour of blocks holds no private payment at all, the wallet row says "Private pool paused", and each chat says that a message sent now probably won't go out. A chat from before build 8 suggests a new invite above the message field, for the stronger encryption; "Not now" puts it off for 7 days. 14 of the 21 Swift packages moved to their newest versions. (`dec7c29` `d86686a`) |
@@ -37,7 +38,6 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 | Dec 25 | **Fixes from an outside review of build 10.** Postage received counts only what can pay for a message. Sending a failed first message again checks that the wallet still covers its postage, and otherwise asks whether to send it without. (`50de063`) |
 | Dec 25 | **A current Tor library, and the wallet library on librustzcash 0.26.** Tor moves from arti 0.44 to 0.49, which fixes the security issues this README listed for the older version. Each wallet's database is upgraded once, at the first start. While the wallet is a few blocks behind, its ZEC shows as confirming until it has caught up. (`9d23ee7`) |
 | Dec 23 | **Every "are you sure" box shows Cancel.** iOS 26 and later had left the button out when sending postage, starting a chat over, deleting a chat or linking an older one. (`851cd17`) |
-| Dec 23 | **Postage for a new contact.** Whoever scans or pastes an invite can add a little ZEC to the chat's first message, about 10, 25 or 50 messages' worth, so the new contact can answer without buying any first. It's off until turned on, asks once more with the amount, and is offered once per new contact. A Zignal invite never asks for ZEC: a code that does is refused with a warning. (`0519392`) |
 
 | Branch or tag | What it holds |
 |---|---|
@@ -65,7 +65,9 @@ debug switch, and a message sent while it showed; Airplane Mode on and off. Buil
 iPhone: messages both ways with Tor off and on, sent through one default server and received
 through another; the same with a public ztreamer server, and with a public Zinder server with
 Tor off (that server turned Tor away); the frozen-pool message and the suggestion of a new
-invite, both previewed with a debug switch. 216 app tests and 2 UI tests pass.
+invite, both previewed with a debug switch. Build 13, on an iPhone: the update message, the
+older chats before and after their last day, and the notice about iOS 26, all previewed with
+debug switches. 221 app tests and 2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -159,9 +161,10 @@ scans the restored profile's new invite and is asked before the chat starts over
 - **Delete chat:** Delete erases a chat from this phone and sends nothing. Delete and inform
   contact first sends one memo that ends the chat on the contact's phone too, which then
   shows it as ended and offers only Delete.
-- **Chats from before build 8** keep working as they were. Once a build 8 chat with the
-  same person exists, the old one can be linked to it (Contact info > Same person as an
-  older chat) and becomes read-only.
+- **Chats from before build 8** can be written in until February 8, 2027 (UTC, on the chain's
+  time). After that day they are read-only: what arrives is still shown, and they can be linked
+  or deleted. Once a build 8 chat with the same person exists, the old one can be linked to it
+  (Contact info > Same person as an older chat) and becomes read-only at once.
 - **Delivery status:** every message shows when it was sent, how many memos it took and its
   status: sending, sent, delivered (in a block), not sent (with tap to send again) or received.
   A send cut short by locking the app shows sent while its transaction waits, then delivered
@@ -175,8 +178,9 @@ scans the restored profile's new invite and is asked before the chat starts over
   funds (QR code of a shielded address), Prepare (splits the balance so several messages can
   go out in a row, only when that helps), sync status, and network settings (server list and
   a Tor switch).
-- **When something stops:** the wallet row says when the Zcash network looks paused, when the
-  server can't be reached, and what to do.
+- **When something stops:** the app says when the Zcash network looks paused, when the server
+  can't be reached or missed the last upgrade, when the network's new rules need a newer
+  Zignal, and what to do.
 - **Current network upgrade (NU8):** the wallet library is built from source on librustzcash
   0.26, which knows it. Zignal syncs, sends and receives past NU7 (November 6) and NU8
   (December 17).
@@ -245,8 +249,8 @@ that's on the roadmap.
 
 ## Protocol at a glance
 
-Every new chat uses v0.4 (build 8). Chats made before build 8 stay on v0.3 and keep working;
-the two cannot read each other, and the memo's version byte (3 or 2) says which one a memo
+Every new chat uses v0.4 (build 8). Chats made before build 8 stay on v0.3 and become read-only
+after February 8, 2027; the two cannot read each other, and the memo's version byte (3 or 2) says which one a memo
 belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
 
 - **Transport:** one shielded Zcash transaction per message. Each 512-byte memo is a
@@ -379,7 +383,9 @@ belongs to. Details of v0.4 are in [zkw-core/README.md](zkw-core/README.md).
   seal, and P-256-only items once the phone runs iOS 26. Each old copy is deleted only after
   the new one has been read back and opened, and the P-256-only key once nothing uses it. If
   the new seal can't be made, the app keeps the old copy and tries again the next time it
-  reads it. Network > This phone shows which seal the phone uses.
+  reads it. Network > This phone shows which seal the phone uses. Below iOS 26 the chat list
+  says so too, and that Zignal will need iOS 26 before the end of 2027; "Not now" puts that
+  off for 30 days.
 - 5 wrong PINs are free. Past them, each try waits 30 seconds, doubling up to 1 hour, shown
   as a live countdown. Each try is counted in the Keychain before the PIN is checked, so
   force-quitting the app doesn't reset the count.
@@ -622,7 +628,8 @@ Zcash users should consider a VPN as well as Tor. Here is what changes.
 ## Build and test
 
 Requirements: macOS with Xcode 27, an iPhone on iOS 17 or later, Rust (`rustup`), and
-Python 3.11+ with `cryptography` (reference only). The app runs on iOS 17 or later; the
+Python 3.11+ with `cryptography` (reference only). The app runs on iOS 17 or later (iOS 26 or
+later before the end of 2027, so that every phone has the post-quantum seal); the
 test targets are set to iOS 27, so the tests need an iOS 27 Simulator or iPhone.
 
 ```bash
@@ -659,12 +666,13 @@ Run it again after pulling changes to `vendor/`.
 Then open `ios/Zignal/Zignal.xcodeproj`:
 - `cargo test` in `tools/tx-shape` builds and proves whole message transactions with the app's
   wallet library and compares them (5 tests, some minutes; it sends nothing).
-- Cmd+U runs the 216 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
+- Cmd+U runs the 221 app tests and the 2 UI tests. They cover the PINs, the wrong-PIN wait
   and the three-PIN vault; the Secure Enclave seal; storage, tamper checks and wipes;
   recovery phrases and restores; invites, contact names and the safety checks around them;
   sending, delivery, interrupted sends, "Tap to send again" and the line under each message;
   the chain's clock and the height clock; the fee and postage; the pasteboard; Tor and
-  server errors; the network-paused message; and the privacy manifest. The test names in
+  server errors; the network-paused and update messages; the older chats' last day; and the
+  privacy manifest. The test names in
   `ios/Zignal/ZignalTests/ZignalTests.swift` say what each one checks.
 - The Zcash SDK is a local package in `vendor/`. On the first build Xcode downloads its Swift
   dependencies (grpc-swift, SQLite.swift).
@@ -880,9 +888,10 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   a new invite from that person is offered postage again. A first message isn't sent again
   once its invite has ended.
 - **Two protocols for a while:** chats made before build 8 keep their earlier protection
-  (X25519 with ML-KEM-768) until they are replaced by a build 8 chat with the same person
-  and deleted. Linking makes an old chat read-only; it doesn't change how its past messages
-  were protected.
+  (X25519 with ML-KEM-768). After February 8, 2027 nothing is written in them any more. An app
+  from before build 13 doesn't know that date: a contact who hasn't updated can still write,
+  and you still see it. Neither the last day nor linking changes how past messages were
+  protected.
 - **Spam:** anyone with one of your addresses can send you partial messages, or contact
   requests in the older protocol (never shown in the app), for the price of a fee. Zignal's
   core keeps at most 32 requests and 64 incomplete messages, dropping the oldest first.
@@ -912,7 +921,7 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   mainnet. It is planned to replace the proofs of the shielded pool Zignal uses with
   post-quantum ones (Hinoki).
   - Before it activates, Zignal needs a Zcash library that knows it, or syncing and sending
-    stop there until the app is updated.
+    stop there until the app is updated. Since build 13 the app says so when that happens.
   - The drafts still change, among them the size and the fee of a transaction. So we can't say
     yet what a message will cost after NU9, or whether a wallet's balance needs a step of its
     own first.

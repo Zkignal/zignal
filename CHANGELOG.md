@@ -12,6 +12,31 @@ shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2026-12-31
+
+### Added
+- **Chats from before build 8 have a last day: February 8, 2027.** They use X25519 with
+  ML-KEM-768; every chat since build 8 uses P-521 with ML-KEM-1024. The chat list and the
+  suggestion above the message field name the date. After it (midnight UTC, on the chain's time
+  checked against the block's height, not the phone's clock) the message field gives way to an
+  offer of a new invite. What arrives is still shown, and the chat can still be linked to a
+  new one or deleted, with or without telling the contact. Messages that weren't sent can't be
+  sent again in it. (The commit before these docs.)
+- **"Update Zignal to keep chatting".** The SDK stops a sync when the server's number for the
+  network's rules (the consensus branch ID) isn't the one it expects, and the app said only
+  "Something went wrong". Now a number this version doesn't know means that Zignal needs an
+  update, and the chat list, the wallet row and each chat say so. A number it does know means
+  that the server missed the last upgrade; the wallet row says that and to choose another.
+  Nothing is deleted or changed because of it. (The commit before these docs.)
+- **A notice below iOS 26:** the keys Zignal keeps on the phone are sealed by P-256 alone there,
+  and Zignal will need iOS 26 or later before the end of 2027. "Not now" puts it off for 30
+  days. iOS 17 and later still work. (The commit before these docs.)
+
+### Checked
+- 221 app tests and 2 UI tests. On an iPhone, with debug-only launch arguments: the update
+  message, the older chats before and after their last day, and the iOS notice; all gone
+  without them.
+
 ## 2026-12-30
 
 ### Docs, after build 12
