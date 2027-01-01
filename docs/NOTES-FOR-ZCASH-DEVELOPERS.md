@@ -2,9 +2,10 @@
 
 What building Zignal (a messenger on shielded memos, iOS, Zcash Swift SDK 3.0.0) showed us
 about the light-wallet stack. Written for people who build wallets and apps on Zcash. Each
-note says what we saw, where the code is, and what we don't know. Updated December 30, 2026:
-note 9 has what we changed and what it costs, and note 10 is new: light servers other than
-lightwalletd. Notes 3 and 7 are from December 28, notes 6 and 8 from December 23.
+note says what we saw, where the code is, and what we don't know. Updated January 1, 2027:
+note 11 is new: what an app that sends memos can do before NU9. Notes 9 and 10 are from
+December 30 (note 10 has one addition), notes 3 and 7 from December 28, notes 6 and 8 from
+December 23.
 
 Corrections are welcome: open an issue, or see [SECURITY.md](../SECURITY.md) for anything
 sensitive. The text of these notes may be reused freely; the code they point to keeps its own
@@ -20,6 +21,7 @@ licence (see [LICENSE](../LICENSE) and `vendor/`).
 8. [Fuzzing a memo protocol](#8-fuzzing-a-memo-protocol)
 9. [What a message transaction shows](#9-what-a-message-transaction-shows-measured)
 10. [Light servers other than lightwalletd](#10-light-servers-other-than-lightwalletd)
+11. [Before NU9: what an app that sends memos can do now](#11-before-nu9-what-an-app-that-sends-memos-can-do-now)
 
 ## 1. How crowded shielded blocks are (measured on mainnet)
 
@@ -424,7 +426,10 @@ and a public Zinder server. We found two faults in the SDK and fixed both in our
   and `main` of the ZODL SDK that continues it (read on December 30, 2026), so other apps on
   either should see it too. Our fix ends the stream at the last block of the sync range:
   `min(max(downloadToHeight, range.lowerBound + 300), syncRange.upperBound)`. With it, both
-  servers sync to the tip.
+  servers sync to the tip. The ZODL SDK tracks it as
+  [issue 132](https://github.com/zodl-inc/zodl-swift-wallet-sdk/issues/132) (open on December
+  31). By our reading of its `main`, the fault is on `SDKSynchronizer`'s path only: the newer
+  `SlipstreamSynchronizer` doesn't sync through `BlockDownloader`.
 - **"Transaction not found" over Tor went by the server's words.** For a transaction the server
   doesn't know, the SDK's direct path goes by the gRPC code (`NOT_FOUND`). Its Tor path
   (`TorClient.fetchTransaction`) sees only a text and looks for the phrases lightwalletd and
@@ -454,3 +459,112 @@ and ztreamer server refuses the whole request. We haven't run it ourselves.
 
 **What we don't know.** How Zaino answers a range that ends above its newest block: we haven't
 tested it. If you run one and want a wallet pointed at it, tell us.
+
+## 11. Before NU9: what an app that sends memos can do now
+
+**Where it stands.** On January 1, 2027 NU9 had no activation height, for testnet or mainnet
+([deployment draft](https://github.com/zcash/zips/pull/1629)); its developers aim for January
+2027. It is planned to replace the shielded pool's proofs with post-quantum ones (Hinoki).
+librustzcash's `main` didn't name NU9 that day (`0e9b034`). A prototype lives in
+[zakura-core/common](https://github.com/zakura-core/common) and
+[zakura-core/wallet-libraries](https://github.com/zakura-core/wallet-libraries). Everything
+below is read from drafts and prototype code that change daily. We have run none of it, and
+none of the numbers is decided.
+
+**1. Say "update the app" instead of "something went wrong".**
+- **What happens at an upgrade the library doesn't know.** Before every sync the Swift SDK asks
+  its server for `GetLightdInfo` and compares the server's consensus branch ID with the one its
+  own library works out for the server's height (`ValidateServerAction`). When they differ it
+  throws `compactBlockProcessorWrongConsensusBranchId(expected, found)` and the sync stops.
+  Every wallet on the SDK that hasn't been updated lands there at activation. An app that shows
+  the SDK's error then tells people nothing they can act on.
+- **The number that came back tells two causes apart.** A branch ID the app's library has never
+  heard of means that the network has moved on and the app is too old. One it knows, from an
+  earlier upgrade, means that the server's node missed an upgrade. Build 13 says "Update Zignal
+  to keep chatting" for the first and "The server is out of date" for the second (`RulesTrouble`
+  in [`WalletEngine.swift`](../ios/Zignal/Zignal/Core/WalletEngine.swift)).
+- **Limits.** It is the server's word: a faulty or dishonest server can send any number. So the
+  update message also names another server as something to try, and the app deletes and
+  changes nothing because of it. The list of known IDs is a copy of the library's (`BranchId`
+  in `zcash_protocol`'s `consensus.rs`) and needs the new ID with every library update.
+  Otherwise a later build would take a server that is one upgrade behind for a newer network.
+- **Not built: a warning ahead of time.** `GetLightdInfo` also has `upgradeName` and
+  `upgradeHeight` (note 7). Once a height is announced, an app could say days earlier that it
+  will need an update. On December 31 none of our six default servers named an upgrade.
+
+**2. What a message would cost.**
+- **The draft.** Every JoinSplit output carries exactly 1,690 bytes of opaque payload, used or
+  not, change and padding outputs included
+  ([zcash/zips#1605](https://github.com/zcash/zips/pull/1605), read at `c7b9c86`). For that it
+  adds 4 logical actions per output to the ZIP 317 fee, so 8 for the smallest payment (2
+  inputs, 2 outputs). The JoinSplit's own cost is not in that draft.
+- **The prototype.** `fees.rs` (in `crates/zcash_primitives/src/transaction/v7/pq_shielded/` of
+  zakura-core/common, read at `2b8f971`) calls its numbers "Regtest relay estimates": 160
+  logical actions for a 2×2 payment, 200 for a 5×5, and 120 plus 180 per JoinSplit for the
+  one-time move of a wallet's notes to its new key (a key switch), quoted at 400 zatoshis per
+  action. Its comment gives the reason: 500 bytes per action, with proofs measured at about
+  71 kB (2×2) and 78 kB (5×5). So the proof is most of the fee, and the payloads are 8 of the
+  160 actions.
+
+  | | Today | Prototype's quote (400 per action) | If the rate stays 1,000 per action |
+  |---|---|---|---|
+  | A short Zignal message | 2 actions, 2,000 zatoshis | 160 actions, 64,000 | 160,000 |
+  | Messages from 0.01 ZEC | 500 | about 15 | about 6 |
+
+- **What follows for a memo protocol.** The fee counts JoinSplits, not memos or bytes: text that
+  fits in one payment costs the same whether it is short or long. In the prototype wallet a
+  payment gives the recipient one note per JoinSplit, with the memo on it (`pay` in
+  `librustzcash/zcash_client_backend/src/pq_shielded.rs` of zakura-core/wallet-libraries, read
+  at `59192a8`). A message that takes several memos today (a chat's first message in Zignal
+  takes five, note 6) has no second output to put the next memo on, short of another JoinSplit
+  at 160 each.
+- **The payloads are not spare room.** A 2×2 carries 3,380 payload bytes, and consensus leaves
+  their content to wallets ("Wallet protocols determine its meaning"); nodes may set no
+  condition on it. But the draft's own example fills each payload: a compact ML-KEM-1024
+  ciphertext in 1,658 bytes, for post-quantum encryption of that output's note, and a 32-byte
+  tag that helps the recipient find the payment. An output that carries those has no byte left
+  for message data, and one that carried message data instead would go without them. So for an
+  app like ours the choice is between Zcash's own post-quantum protection of the memo and a
+  cheaper long message, unless a wallet standard finds room for both. We haven't chosen. The
+  prototype wallet has this since its 0.3.0-alpha.1 of December 31, as an experiment: notes to
+  a "hybrid" address are encrypted under both an ECDH and an ML-KEM-1024 secret, memo included
+  (`docs/hybrid-delivery.md` there). In
+  [issue 757](https://github.com/zakura-core/wallet-libraries/issues/757) we asked whether an
+  app can set the payload at all.
+
+**3. A message that carries no ZEC.** Zignal sends a message as a payment of zero with a memo
+(`PaymentRequest.memos` in
+[`WalletSupport.swift`](../ios/Zignal/Zignal/Core/WalletSupport.swift)). The prototype wallet
+refuses a payment that isn't more than zero (`paid <= least` in `pay`), and its own zero-value
+outputs are filler, sent to an address nobody has the keys of. If that stays, every message
+has to carry 1 zatoshi, which leaves the recipient a note per message. That is the other
+question in issue 757.
+
+**4. Retiring an old version of a memo protocol, without a server.** Zignal's chats from before
+build 8 use X25519 with ML-KEM-768; newer ones use P-521 with ML-KEM-1024, and the two can't
+read each other. Build 13 gives the old ones a last day (`OlderChats` in `WalletSupport.swift`):
+- **One date, on the chain's time.** The date is a constant in the app, compared with the block
+  time (checked against the block's height, note 2) and not with the phone's clock. So both
+  sides of a chat stop on the same day. Once it has passed, the app keeps that, so it also
+  holds before the next sync.
+- **It is the sending app's rule, not the protocol's.** A build from before 13 doesn't know the
+  date, so a contact who hasn't updated can still write, and build 13 still shows what arrives.
+  A hard stop would mean dropping those messages. We chose a message that is read under the
+  older protection over one that is lost.
+- **Nothing is encrypted again.** Past messages keep the protection they were sent with; a new
+  invite starts a new chat, and linking the two only marks the old one read-only.
+
+**5. An address that asks for this protection is 1,613 bytes.** In that experiment a hybrid
+address carries its ML-KEM-1024 key inline (1,568 bytes), so its receiver is 1,613 bytes, against
+43 for an Ironwood address today. For an app that shows an address in a QR code, that is the
+number to plan for. A Zignal invite is 1,870 bytes; with such an address it would pass what one
+QR code can hold (2,953 bytes). The document calls the format experimental and the address type
+provisional, so we build nothing on it yet. Zignal's message text has its own ML-KEM-1024 layer
+inside the memo either way (README, "Protocol at a glance").
+
+**What we don't know.** The final fee, and whether the JoinSplit's base cost will be in a ZIP.
+Whether a payment of zero will be possible. What a wallet standard will put in the payloads,
+and whether an app can set them. How long
+a proof takes on an iPhone, and how much memory it needs. What scanning with two kinds of keys
+costs. Whether librustzcash has NU9 before activation. (Zakura's announcement of December 29 is
+reported to give 529 ms for a payment proof on an iPhone 16e; we haven't measured it.) If you know any of these, tell us.

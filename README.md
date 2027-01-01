@@ -30,6 +30,7 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 
 | Date | Change |
 |---|---|
+| Dec 31 | **A refused message never shows as sent because of a server's words.** From an outside review of build 12, which found nothing rated above low and two low findings. When a message is sent again and the server refuses it, Zignal asks the server for the transaction. If that question failed too, the word "already" in the refusal was enough to show the message as sent, though it can also mean a spent note. Now only the server's answer counts; otherwise the message shows as not sent, and sending it again costs no second fee. One encryption package moved to a version without a fault that iPhones never had. (`ccec564`) |
 | Dec 31 | **Older chats get a last day, and Zignal says when it needs an update.** Chats from before build 8 become read-only after February 8, 2027: they stay on the phone, and a new invite moves you to the stronger encryption. If the Zcash network moves to rules this version doesn't know, the chat list says "Update Zignal to keep chatting" instead of "Something went wrong"; a server that missed the last upgrade is named as the one that is out of date. An iPhone below iOS 26 is told that Zignal will need iOS 26 before the end of 2027. (`2680a3a`) |
 | Dec 30 | **A message no longer shows that the wallet holds a lot.** With more than 0.2 ZEC in one or a few notes, a message's transaction had up to three extra actions, which anyone can count. Change now comes back as one note, so a short message has 2 actions with 0.01 ZEC in the wallet or with 5. To send several messages in a row from one note, tap Prepare once. (`b49bfab`) |
 | Dec 30 | **Zignal works with newer light server software.** At the end of every sync, the wallet library asked for blocks that don't exist yet. lightwalletd, which Zignal's default servers run, lets that pass; two newer programs, ztreamer and Zinder, refuse it, so the wallet never got up to date with them. It now asks only for blocks that exist. Over Tor, a transaction the server doesn't know is recognised by the server's code, not by its wording, and when a server turns Tor away, the message says so. (`b49bfab` `dec7c29` `b9e6119`) |
@@ -37,7 +38,6 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 | Dec 28 | **Zignal says when the network looks paused, or its server can't be reached.** When no new block has come for 30 minutes, the wallet row says "Network paused" instead of "Up to date", and the chat list says what that means. When the server can't be reached, the row says so in a few words, with what to do in small print. Messages can still be sent during a pause: they wait. (`7d7cd64` `5bf2710`) |
 | Dec 25 | **Fixes from an outside review of build 10.** Postage received counts only what can pay for a message. Sending a failed first message again checks that the wallet still covers its postage, and otherwise asks whether to send it without. (`50de063`) |
 | Dec 25 | **A current Tor library, and the wallet library on librustzcash 0.26.** Tor moves from arti 0.44 to 0.49, which fixes the security issues this README listed for the older version. Each wallet's database is upgraded once, at the first start. While the wallet is a few blocks behind, its ZEC shows as confirming until it has caught up. (`9d23ee7`) |
-| Dec 23 | **Every "are you sure" box shows Cancel.** iOS 26 and later had left the button out when sending postage, starting a chat over, deleting a chat or linking an older one. (`851cd17`) |
 
 | Branch or tag | What it holds |
 |---|---|
@@ -45,6 +45,14 @@ The newest changes. [docs/WHATS-NEW.md](docs/WHATS-NEW.md) keeps the whole list,
 | `dev` | Where work continues. |
 | tag `zecathon-final` | The Zecathon submission (October 28, 2026), exactly as submitted. |
 | `nu7` (tag `zecathon-nu7`) | The submission plus only the SDK update for NU7, tested on mainnet past activation. |
+
+**Dates to know**
+
+| When | What |
+|---|---|
+| February 8, 2027 | The last day to write in a chat from before build 8 (December 18, 2026). After it the chat is read-only; a new invite carries on with the stronger encryption. |
+| NU9, no date yet | Zcash's next network upgrade; its developers aim for January 2027. Zignal needs an update before it activates. A version without it says "Update Zignal to keep chatting" and sends nothing. What is known is under [Security notes and known limitations](#security-notes-and-known-limitations) and in [note 11](docs/NOTES-FOR-ZCASH-DEVELOPERS.md#11-before-nu9-what-an-app-that-sends-memos-can-do-now). |
+| Before the end of 2027 | Zignal will need iOS 26 or later, so that every phone has the post-quantum seal. |
 
 **Tested** on iPhones and the Simulator on Zcash mainnet since November 1: wallets upgraded
 from the Zecathon build, messages both ways with Tor on and off before and after NU7 and NU8,
@@ -65,9 +73,10 @@ debug switch, and a message sent while it showed; Airplane Mode on and off. Buil
 iPhone: messages both ways with Tor off and on, sent through one default server and received
 through another; the same with a public ztreamer server, and with a public Zinder server with
 Tor off (that server turned Tor away); the frozen-pool message and the suggestion of a new
-invite, both previewed with a debug switch. Build 13, on an iPhone: the update message, the
-older chats before and after their last day, and the notice about iOS 26, all previewed with
-debug switches. 221 app tests and 2 UI tests pass.
+invite, both previewed with a debug switch. Build 13 (tag `private-testing-13`), on an iPhone:
+the update message, the older chats before and after their last day, and the notice about iOS
+26, all previewed with debug switches; with the switches off none of it shows and messages go
+out as before, also after the core library was rebuilt. 221 app tests and 2 UI tests pass.
 
 > **Upgrading from the Zecathon build:** a later version upgrades each profile's wallet
 > database, and an older build can't open it afterwards. Keep your 24-word phrases: they
@@ -683,8 +692,10 @@ Then open `ios/Zignal/Zignal.xcodeproj`:
 To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 - **Not audited.** Treat as experimental software. Outside reviewers and our own reviews
-  went through the code, the latest of them build 10 in December 2026; what they found is
-  fixed, listed below, or planned.
+  went through the code; what they found is fixed, listed below, or planned. The latest
+  outside review looked at build 13 (`d9f6553`, December 31, 2026) and found nothing rated
+  above low: it confirmed both fixes from the review of build 12, and its one item is the two
+  advisories in the SDK's Tor library, listed below.
 - **On chain:** Zcash shielded transactions hide sender, recipient and amount. Your IP address
   and timing are a separate problem.
 - **Network privacy:** with Tor off, the server you use sees your IP address and which
@@ -763,7 +774,7 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 - **Message length shows in the fee:** each memo adds an output, so the fee (and the number of
   actions in the transaction) shows roughly how long a message was. Padding to fixed sizes
   would hide it at a higher fee; that's on the roadmap.
-- **Remaining RustSec advisories** (checked December 31, 2026, against the four lock files;
+- **Remaining RustSec advisories** (checked January 1, 2027, against the four lock files;
   none in the messaging core, its Swift bindings or `tools/tx-shape`):
   - in the SDK's Rust library, through arti (the Tor client, on for new profiles), with no
     compatible fix yet: `rsa` (RUSTSEC-2023-0071; the Marvin attack targets private-key
@@ -889,7 +900,9 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   (X25519 with ML-KEM-768). After February 8, 2027 nothing is written in them any more. An app
   from before build 13 doesn't know that date: a contact who hasn't updated can still write,
   and you still see it. Neither the last day nor linking changes how past messages were
-  protected.
+  protected. A server that lies about the time can't bring that day forward. One that serves a
+  whole fake chain, with heights to match, could, on the phones that use it (note 2 in the
+  notes for Zcash developers); the same has been true of an invite's seven days.
 - **Spam:** anyone with one of your addresses can send you partial messages, or contact
   requests in the older protocol (never shown in the app), for the price of a fee. Zignal's
   core keeps at most 32 requests and 64 incomplete messages, dropping the oldest first.
@@ -914,15 +927,32 @@ To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
   - NU8 closes the Sapling pool to new deposits. Zignal uses only the current shielded pool,
     so nothing changes for it.
   - The light server you use must run NU8-ready software, or syncing stops until it does.
-- **NU9:** the next planned upgrade. Its developers aim for January 2027; as of December 30, 2026
+- **NU9:** the next planned upgrade. Its developers aim for January 2027; as of January 1, 2027
   the [draft](https://github.com/zcash/zips/pull/1629) had no height yet, for testnet or
   mainnet. It is planned to replace the proofs of the shielded pool Zignal uses with
   post-quantum ones (Hinoki).
   - Before it activates, Zignal needs a Zcash library that knows it, or syncing and sending
-    stop there until the app is updated. Since build 13 the app says so when that happens.
-  - The drafts still change, among them the size and the fee of a transaction. So we can't say
-    yet what a message will cost after NU9, or whether a wallet's balance needs a step of its
-    own first.
+    stop there until the app is updated. Since build 13 the app says so when that happens:
+    "Update Zignal to keep chatting". Nothing is deleted, and chats stay readable.
+  - On January 1 the library Zignal builds on (librustzcash) didn't know NU9 yet. A prototype
+    exists in other repositories; we have read it and not run it.
+  - **Cost.** In that prototype the smallest payment is quoted at 64,000 zatoshis (160 logical
+    actions at 400 each), against 2,000 for a short Zignal message today. Most of it stands for
+    the new proof, which is about 71 kB. The numbers are test estimates and not decided. At
+    that quote 0.01 ZEC would pay for about 15 messages instead of 500. We said so on the
+    [draft](https://github.com/zcash/zips/pull/1605).
+  - **Messages carry no ZEC.** The prototype's wallet code refuses a payment of zero. We asked
+    whether that stays:
+    [zakura-core/wallet-libraries#757](https://github.com/zakura-core/wallet-libraries/issues/757).
+  - **Longer messages.** In the prototype a payment has one output for the contact, so one memo.
+    Every output will also carry 1,690 extra bytes, but the draft's own example fills them with
+    the note's post-quantum key exchange, so they are not simply room for text. A message that
+    takes several memos today, like a chat's first one, would then need the fee of more than
+    one payment.
+  - A wallet will move its balance to a new kind of key once. In the prototype the first
+    payment can do that, so it needs no step of its own.
+  - Details, with where each number is from:
+    [note 11](docs/NOTES-FOR-ZCASH-DEVELOPERS.md#11-before-nu9-what-an-app-that-sends-memos-can-do-now).
 - **20-second blocks (ZIP 223):** planned for a later upgrade, NU7.1, which was reported to
   have rough consensus on December 1, 2026. We found no activation date as of December 23,
   so blocks stay 25 seconds apart for now. Before it activates, Zignal needs a Zcash library
@@ -1002,6 +1032,7 @@ submission in [CHANGELOG.md](CHANGELOG.md).
 | 2026-12-30 | `d86686a` | 14 Swift packages brought up to date |
 | 2026-12-30 | `b9e6119` | Blocks are asked for only up to the newest one, so ztreamer and Zinder servers work; release `private-testing-12` follows with its docs |
 | 2026-12-31 | `2680a3a` | Older chats get a last day; the app says when it needs an update |
+| 2026-12-31 | `ccec564` | A refused message never counts as sent because of a server's words; `curve25519-dalek` 4.1.4; release `private-testing-13` follows with its docs |
 
 ## Credits
 

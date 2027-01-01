@@ -12,6 +12,25 @@ shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
 - There are no version numbers yet, so each entry names its commits. Dates are the commit
   dates as git records them.
 
+## 2027-01-01
+
+### Docs, after build 13
+- **Release:** the tag `private-testing-13` is on `d9f6553` (TestFlight build 13).
+- **Notes for Zcash developers, note 11 (new):** what an app that sends memos can do before NU9.
+  How to tell "the app is too old" from "the server is too old" when the SDK stops a sync over
+  the consensus branch ID; what the drafts and the prototype's fee code would make a message
+  cost, and why; what the 1,690 payload bytes of every output are for, and what an address
+  that uses them would do to an invite; that the prototype wallet refuses a payment of zero; and how build 13 retires an old version of a memo protocol
+  without a server.
+- **Note 10:** the ZODL SDK's issue for the request above the newest block, and which of its two
+  synchronizers has it.
+- **Review of build 13:** an outside review of `d9f6553` found nothing rated above low and
+  confirmed both fixes of `ccec564`. Its one item is the two advisories in the SDK's Tor
+  library, which have no compatible fix yet. The README says so, and adds what the review left
+  out: a server that serves a whole fake chain could bring the older chats' last day forward.
+- **README:** NU9 as of January 1, 2027 (the cost at the prototype's numbers, the open questions and
+  where we asked them); "Dates to know"; the review fix in "What's new".
+
 ## 2026-12-31
 
 ### Added
@@ -37,12 +56,11 @@ shorter list in plain words, see [docs/WHATS-NEW.md](docs/WHATS-NEW.md).
   refuses it, Zignal asks for the transaction by ID. If that question failed too, the word
   "already" in the refusal was enough to show the message as sent, though it can also mean a
   spent note. Now only the server's answer counts; otherwise the message shows as not sent, and
-  sending it again uses the same transaction and the same fee. (The code commit before these
-  docs.)
+  sending it again uses the same transaction and the same fee. (`ccec564`)
 - **`curve25519-dalek` 4.1.4** in the core, the Swift bindings and `tools/tx-shape`, for
   RUSTSEC-2026-0620. The fault is in code that only x86-64 processors run, so iPhones never had
   it. Every change from 4.1.3 was read; outside that code only tests, comments and compiler
-  settings differ. (The same commit.)
+  settings differ. (`ccec564`)
 
 ### Checked
 - 221 app tests and 2 UI tests. On an iPhone, with debug-only launch arguments: the update
